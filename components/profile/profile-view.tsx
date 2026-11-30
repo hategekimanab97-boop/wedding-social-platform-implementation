@@ -1,0 +1,284 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import useSWR from 'swr'
+import { Camera, KeyRound, Loader2, Mail, Monitor, Moon, ShieldCheck, Sun, Trash2, UserRound } from 'lucide-react'
+import { useTheme } from 'next-themes'
+import { toast } from 'sonner'
+import { createClient } from '@/lib/supabase/client'
+import { authCallbackUrl, friendlyAuthError } from '@/lib/auth-client'
+import { MAX_AVATAR_BYTES, validateImage } from '@/lib/media'
+import { removeAvatar, uploadAvatar } from '@/lib/profile-actions'
+import { cn } from '@/lib/utils'
+import { usePortal, useProfile } from '@/components/portal/portal-context'
+import { PageHeader } from '@/components/portal/app-shell'
+import { SignOutButton } from '@/components/auth/sign-out-button'
+import { UserAvatar } from '@/components/user-avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+const ROLE_LABEL = { GUEST: 'Guest', BRIDE: 'Bride', GROOM: 'Groom' } as const
+
+function Section({ icon: Icon, title, children }: { icon: typeof UserRound; title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5" aria-labelledby={`${title}-h`}>
+      <h2 id={`${title}-h`} className="flex items-center gap-2 font-semibold">
+        <Icon className="size-4 text-primary" aria-hidden="true" /> {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
+export function ProfileView() {
+  const { userId, role } = usePortal()
+  const { data: profile, mutate } = useProfile(userId)
+  const { data: authUser, mutate: mutateUser } = useSWR('auth-user', async () => (await createClient().auth.getUser()).data.user)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-10 md:px-8">
+      <PageHeader title="Profile" />
+      <div className="flex flex-col items-center gap-3 py-2 text-center sm:flex-row sm:text-left">
+        <div className="relative">
+          <UserAvatar name={profile?.full_name} path={profile?.avatar_path} className="size-24" />
+          {avatarBusy && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40">
+              <Loader2 className="animate-spin text-white" aria-label="Updating photo" />
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 sm:ml-4">
+          <div className="flex items-center justify-center gap-2 sm:justify-start">
+            <p className="text-xl font-semibold">{profile?.full_name}</p>
+            <Badge variant="secondary">{ROLE_LABEL[role]}</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">{authUser?.email}</p>
+          <div className="flex justify-center gap-2 sm:justify-start">
+            <Button size="sm" variant="outline" disabled={avatarBusy} onClick={() => fileRef.current?.click()}>
+              <Camera aria-hidden="true" /> {profile?.avatar_path ? 'Change photo' : 'Upload photo'}
+            </Button>
+            {profile?.avatar_path && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                disabled={avatarBusy}
+                onClick={async () => {
+                  setAvatarBusy(true)
+                  try {
+                    await removeAvatar(userId, profile.avatar_path)
+                    await mutate()
+                    toast.success('Profile photo removed')
+                  } catch {
+                    toast.error('Could not remove the photo.')
+                  } finally {
+                    setAvatarBusy(false)
+                  }
+                }}
+              >
+                <Trash2 aria-hidden="true" /> Remove
+              </Button>
+            )}
+          </div>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (!f) return
+            const err = await validateImage(f, MAX_AVATAR_BYTES)
+            if (err) return toast.error(err)
+            setAvatarBusy(true)
+            try {
+              await uploadAvatar(userId, f, profile?.avatar_path ?? null)
+              await mutate()
+              toast.success('Profile photo updated')
+            } catch {
+              toast.error('Could not upload the photo.')
+            } finally {
+              setAvatarBusy(false)
+            }
+          }}
+        />
+      </div>
+
+      <PersonalInfo name={profile?.full_name ?? ''} onSaved={() => mutate()} />
+      <EmailSection email={authUser?.email ?? ''} pending={authUser?.new_email ?? null} onChanged={() => mutateUser()} />
+      <PasswordSection email={authUser?.email ?? ''} />
+      <Section icon={ShieldCheck} title="Security">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Email verified</dt>
+          <dd>{authUser?.email_confirmed_at ? 'Yes' : 'Pending'}</dd>
+          <dt className="text-muted-foreground">Last sign-in</dt>
+          <dd>{authUser?.last_sign_in_at ? new Date(authUser.last_sign_in_at).toLocaleString() : '—'}</dd>
+        </dl>
+        <div className="flex flex-wrap gap-2">
+          <SignOutButton variant="outline" scope="global" label="Sign out of all devices" />
+        </div>
+      </Section>
+      <ThemeSection />
+      <SignOutButton variant="destructive" className="h-10" />
+    </div>
+  )
+}
+
+function PersonalInfo({ name, onSaved }: { name: string; onSaved: () => void }) {
+  const { userId } = usePortal()
+  const [value, setValue] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const current = value ?? name
+  return (
+    <Section icon={UserRound} title="Personal information">
+      <form
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const full_name = current.trim()
+          if (!full_name) return toast.error('Name cannot be empty.')
+          setBusy(true)
+          const { error } = await createClient().from('profiles').update({ full_name }).eq('id', userId)
+          setBusy(false)
+          if (error) return toast.error('Could not save your name.')
+          setValue(null)
+          onSaved()
+          toast.success('Profile updated')
+        }}
+      >
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor="full_name">Full name</Label>
+          <Input id="full_name" maxLength={80} value={current} onChange={(e) => setValue(e.target.value)} required />
+        </div>
+        <Button type="submit" disabled={busy || current.trim() === name}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />} Save
+        </Button>
+      </form>
+    </Section>
+  )
+}
+
+function EmailSection({ email, pending, onChanged }: { email: string; pending: string | null; onChanged: () => void }) {
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Section icon={Mail} title="Email">
+      <p className="text-sm text-muted-foreground">
+        Current: <span className="text-foreground">{email}</span>
+        {pending && (
+          <>
+            {' '}
+            · Awaiting verification for <span className="text-foreground">{pending}</span>
+          </>
+        )}
+      </p>
+      <form
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setBusy(true)
+          const { error } = await createClient().auth.updateUser(
+            { email: value.trim() },
+            { emailRedirectTo: authCallbackUrl('/') },
+          )
+          setBusy(false)
+          if (error) return toast.error(friendlyAuthError(error))
+          setValue('')
+          onChanged()
+          toast.success('Check both inboxes to confirm the change.')
+        }}
+      >
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor="new_email">New email</Label>
+          <Input id="new_email" type="email" required value={value} onChange={(e) => setValue(e.target.value)} />
+        </div>
+        <Button type="submit" variant="outline" disabled={busy || !value}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />} Change email
+        </Button>
+      </form>
+    </Section>
+  )
+}
+
+function PasswordSection({ email }: { email: string }) {
+  const [currentPw, setCurrentPw] = useState('')
+  const [next, setNext] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Section icon={KeyRound} title="Password">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (next.length < 8) return toast.error('Use at least 8 characters.')
+          setBusy(true)
+          const supabase = createClient()
+          const { error: verifyError } = await supabase.auth.signInWithPassword({ email, password: currentPw })
+          if (verifyError) {
+            setBusy(false)
+            return toast.error('Your current password is incorrect.')
+          }
+          const { error } = await supabase.auth.updateUser({ password: next })
+          setBusy(false)
+          if (error) return toast.error(friendlyAuthError(error))
+          setCurrentPw('')
+          setNext('')
+          toast.success('Password updated')
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="current_pw">Current password</Label>
+            <Input id="current_pw" type="password" autoComplete="current-password" required value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="new_pw">New password</Label>
+            <Input id="new_pw" type="password" autoComplete="new-password" minLength={8} required value={next} onChange={(e) => setNext(e.target.value)} />
+          </div>
+        </div>
+        <Button type="submit" variant="outline" className="self-start" disabled={busy}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />} Update password
+        </Button>
+      </form>
+    </Section>
+  )
+}
+
+function ThemeSection() {
+  const { theme, setTheme } = useTheme()
+  const options = [
+    { value: 'light', label: 'Light', icon: Sun },
+    { value: 'dark', label: 'Dark', icon: Moon },
+    { value: 'system', label: 'System', icon: Monitor },
+  ]
+  return (
+    <Section icon={Sun} title="Appearance">
+      <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={theme === o.value}
+            onClick={() => setTheme(o.value)}
+            className={cn(
+              'flex flex-col items-center gap-1.5 rounded-xl border p-3 text-sm',
+              theme === o.value ? 'border-primary bg-accent text-accent-foreground' : 'hover:bg-muted',
+            )}
+          >
+            <o.icon className="size-5" aria-hidden="true" />
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </Section>
+  )
+}

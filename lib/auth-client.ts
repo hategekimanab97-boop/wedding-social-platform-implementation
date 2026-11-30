@@ -1,0 +1,31 @@
+'use client'
+
+import type { AuthError } from '@supabase/supabase-js'
+
+export function authCallbackUrl(next: string) {
+  const base = process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`
+  const sep = base.includes('?') ? '&' : '?'
+  return `${base}${sep}next=${encodeURIComponent(next)}`
+}
+
+export function safeNext(next: string | null) {
+  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+}
+
+/** Keeps credential failures generic but surfaces actionable states. */
+export function friendlyAuthError(error: AuthError | Error): string {
+  const code = 'code' in error ? (error as AuthError).code : undefined
+  const msg = error.message.toLowerCase()
+  if (code === 'email_not_confirmed' || msg.includes('not confirmed'))
+    return 'Please verify your email first. Check your inbox for the confirmation link.'
+  if (code === 'weak_password' || msg.includes('password should'))
+    return 'Please choose a stronger password (at least 8 characters).'
+  if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit' || msg.includes('rate limit'))
+    return 'Too many attempts. Please wait a moment and try again.'
+  if (code === 'invalid_credentials' || msg.includes('invalid login')) return 'Invalid email or password.'
+  if (code === 'user_already_exists' || msg.includes('already registered'))
+    return 'We could not create the account. Try signing in or resetting your password.'
+  if (code === 'email_address_invalid') return 'Please use a valid email address.'
+  if (code === 'same_password') return 'Your new password must be different from the current one.'
+  return 'Something went wrong. Please try again.'
+}
