@@ -5,11 +5,32 @@ const PROTECTED_PREFIXES = ['/guest', '/couple']
 const GUEST_ONLY_AUTH = ['/auth/login', '/auth/register']
 
 export async function updateSession(request: NextRequest) {
+  if (request.nextUrl.pathname === '/api/cron/purge-stories') return NextResponse.next()
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    if (request.nextUrl.pathname === '/setup') return NextResponse.next()
+
+    const url = request.nextUrl.clone()
+    url.pathname = '/setup'
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
+  if (request.nextUrl.pathname === '/setup') {
+    const url = request.nextUrl.clone()
+    url.pathname = '/'
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
       cookieOptions: { secure: process.env.NODE_ENV === 'production' },
       cookies: {

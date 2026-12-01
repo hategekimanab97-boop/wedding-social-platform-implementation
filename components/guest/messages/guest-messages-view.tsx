@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
-import { AlertCircle, Loader2, Lock, RotateCw } from 'lucide-react'
+import { AlertCircle, Loader2, Lock, RotateCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { newPath, uploadWithProgress } from '@/lib/media'
@@ -26,12 +26,25 @@ interface Pending {
   createdAt: string
 }
 
+type MessageMedia = { bucket: 'private-message-media' | 'voice-notes'; path: string }
+
+function getUnsentMedia(data: unknown): MessageMedia | null | undefined {
+  if (!data || typeof data !== 'object' || !('bucket' in data) || !('path' in data)) return undefined
+  const { bucket, path } = data as { bucket: unknown; path: unknown }
+  if (bucket === null && path === null) return null
+  if ((bucket === 'private-message-media' || bucket === 'voice-notes') && typeof path === 'string') {
+    return { bucket, path }
+  }
+  return undefined
+}
+
 export function GuestMessagesView() {
   const { userId, weddingId } = usePortal()
   const { data: wedding } = useWedding()
   const { data: couple } = useCouple()
   const [recipient, setRecipient] = useState<Recipient>('BOTH')
   const [pending, setPending] = useState<Pending[]>([])
+  const [unsendingId, setUnsendingId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const { data: conversationId } = useSWR(['my-conversation', userId], async () => {
@@ -44,6 +57,12 @@ export function GuestMessagesView() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [messages?.length, pending.length])
+
+  useEffect(() => {
+    if (!couple) return
+    if (recipient === 'BRIDE' && !couple.bride) setRecipient(couple.groom ? 'GROOM' : 'BOTH')
+    if (recipient === 'GROOM' && !couple.groom) setRecipient(couple.bride ? 'BRIDE' : 'BOTH')
+  }, [couple, recipient])
 
   const update = (clientId: string, patch: Partial<Pending>) =>
     setPending((list) => list.map((p) => (p.clientId === clientId ? { ...p, ...patch } : p)))
@@ -85,6 +104,55 @@ export function GuestMessagesView() {
     }
   }
 
+  async function unsend(message: Message) {
+    if (!window.confirm('Unsend this message for everyone? This cannot be undone.')) return
+    setUnsendingId(message.id)
+    const supabase = createClient()
+    let data: unknown
+    try {
+      const response = await supabase.rpc('unsend_message', { target_message_id: message.id })
+      const { error } = response
+      if (error) throw error
+      data = response.data
+    } catch (error) {
+      console.error('Could not unsend the message:', error)
+      toast.error('Could not unsend this message. Please try again.')
+      setUnsendingId(null)
+      return
+    }
+
+    let cleanupFailed = false
+    const media = getUnsentMedia(data)
+    if (media === undefined) {
+      console.error('The unsent message returned invalid media details.')
+      cleanupFailed = true
+    } else if (media) {
+      try {
+        const { error } = await supabase.storage.from(media.bucket).remove([media.path])
+        if (error) {
+          console.error('The message was unsent, but its attachment could not be removed:', error.message)
+          cleanupFailed = true
+        }
+      } catch (error) {
+        console.error('The message was unsent, but its attachment cleanup failed:', error)
+        cleanupFailed = true
+      }
+    }
+
+    try {
+      await mutate()
+    } catch (error) {
+      console.error('The message was unsent, but the conversation could not be refreshed:', error)
+      toast.error('Message unsent, but the conversation could not refresh. Reload the page.')
+      setUnsendingId(null)
+      return
+    }
+
+    if (cleanupFailed) toast.error('Message unsent, but its attachment could not be removed. Please try again later.')
+    else toast.success('Message unsent for everyone.')
+    setUnsendingId(null)
+  }
+
   function send(o: Outgoing) {
     const p: Pending = {
       clientId: crypto.randomUUID(),
@@ -100,7 +168,11 @@ export function GuestMessagesView() {
   }
 
   const recipientName = (r: Recipient) =>
-    r === 'BOTH' ? 'Both' : r === 'BRIDE' ? (couple?.bride?.full_name ?? 'Deborah') : (couple?.groom?.full_name ?? 'Captain Justin')
+    r === 'BOTH'
+      ? 'Both'
+      : r === 'BRIDE'
+        ? (couple?.bride?.full_name ?? 'Former bride account')
+        : (couple?.groom?.full_name ?? 'Former groom account')
 
   function receipt(m: Message) {
     const reads = m.message_reads ?? []
@@ -110,23 +182,26 @@ export function GuestMessagesView() {
     return 'Seen'
   }
 
-  const options: { value: Recipient; label: string }[] = [
-    { value: 'BRIDE', label: couple?.bride?.full_name ?? 'Deborah' },
-    { value: 'GROOM', label: couple?.groom?.full_name ?? 'Captain Justin' },
-    { value: 'BOTH', label: 'Both' },
-  ]
+  const options: { value: Recipient; label: string }[] = []
+  if (couple?.bride) options.push({ value: 'BRIDE', label: couple.bride.full_name })
+  if (couple?.groom) options.push({ value: 'GROOM', label: couple.groom.full_name })
+  options.push({ value: 'BOTH', label: 'Both available couple members' })
 
   let lastDay = ''
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-7.5rem)] w-full max-w-3xl flex-col md:h-dvh">
+    <div className="mx-auto flex h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] w-full max-w-3xl flex-col lg:h-dvh">
       <header className="flex items-center gap-3 border-b px-4 py-3">
         <div className="flex -space-x-3">
           <UserAvatar name={couple?.bride?.full_name} path={couple?.bride?.avatar_path} className="size-10 border-2 border-background" />
           <UserAvatar name={couple?.groom?.full_name} path={couple?.groom?.avatar_path} className="size-10 border-2 border-background" />
         </div>
         <div className="min-w-0">
-          <h1 className="truncate font-semibold">Deborah &amp; Captain Justin</h1>
+          <h1 className="truncate font-semibold">
+            {couple
+              ? `${couple.bride?.full_name ?? 'Former bride'} & ${couple.groom?.full_name ?? 'Former groom'}`
+              : 'Deborah & Captain Justin'}
+          </h1>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Lock className="size-3" aria-hidden="true" /> Private — only the couple can see your messages
           </p>
@@ -154,9 +229,23 @@ export function GuestMessagesView() {
                 message={m}
                 mine={m.sender_id === userId}
                 footer={
-                  <span className="px-2 text-[11px] text-muted-foreground">
-                    To {recipientName(m.recipient)} · {clockTime(m.created_at)} · {receipt(m)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 px-2 text-[11px] text-muted-foreground">
+                    <span>
+                      To {recipientName(m.recipient)} · {clockTime(m.created_at)} · {receipt(m)}
+                    </span>
+                    {m.sender_id === userId && !m.deleted_at && (
+                      <button
+                        type="button"
+                        disabled={unsendingId !== null}
+                        onClick={() => unsend(m)}
+                        className="inline-flex min-h-11 items-center gap-1 px-2 font-medium text-destructive disabled:opacity-50"
+                        aria-label="Unsend message"
+                      >
+                        <Trash2 className="size-3" aria-hidden="true" />
+                        {unsendingId === m.id ? 'Unsending…' : 'Unsend'}
+                      </button>
+                    )}
+                  </div>
                 }
               />
             </div>
@@ -171,6 +260,7 @@ export function GuestMessagesView() {
               body: p.outgoing.kind === 'voice' ? null : p.outgoing.body,
               media_path: null,
               duration_seconds: p.outgoing.kind === 'voice' ? p.outgoing.duration : null,
+              deleted_at: null,
               localUrl: p.localUrl,
             }}
             footer={
@@ -194,7 +284,7 @@ export function GuestMessagesView() {
       </div>
 
       <div className="flex flex-col gap-2 border-t bg-background px-3 py-3">
-        <div role="radiogroup" aria-label="Send to" className="flex items-center gap-2">
+        <div role="radiogroup" aria-label="Send to" className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">To</span>
           {options.map((o) => (
             <button
@@ -204,7 +294,7 @@ export function GuestMessagesView() {
               aria-checked={recipient === o.value}
               onClick={() => setRecipient(o.value)}
               className={cn(
-                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                'min-h-11 max-w-full rounded-full border px-3 py-1 text-xs font-medium leading-tight transition-colors',
                 recipient === o.value ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
               )}
             >

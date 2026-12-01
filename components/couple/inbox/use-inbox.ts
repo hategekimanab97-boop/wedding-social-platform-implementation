@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { usePortal } from '@/components/portal/portal-context'
 
 export interface InboxRow {
-  guestId: string
+  guestId: string | null
   name: string
   avatarPath: string | null
   conversationId: string | null
@@ -29,7 +29,9 @@ export function useInbox() {
       supabase.from('notifications').select('conversation_id, is_read').eq('wedding_id', weddingId),
     ])
     if (guests.error) throw guests.error
-    const convByGuest = new Map((convs.data ?? []).map((c) => [c.guest_id, c]))
+    if (convs.error) throw convs.error
+    if (notes.error) throw notes.error
+    const convByGuest = new Map((convs.data ?? []).filter((c) => c.guest_id).map((c) => [c.guest_id, c]))
     const unreadConv = new Set((notes.data ?? []).filter((n) => !n.is_read).map((n) => n.conversation_id))
     const rows: InboxRow[] = ((guests.data ?? []) as unknown as { guest_id: string; profile: { full_name: string; avatar_path: string | null } | null }[]).map(
       (g) => {
@@ -44,6 +46,19 @@ export function useInbox() {
           unread: c ? unreadConv.has(c.id) : false,
         }
       },
+    )
+    rows.push(
+      ...((convs.data ?? [])
+        .filter((conversation) => conversation.guest_id === null && conversation.last_message_at !== null)
+        .map((conversation) => ({
+          guestId: null,
+          name: 'Deleted account',
+          avatarPath: null,
+          conversationId: conversation.id,
+          lastMessageAt: conversation.last_message_at,
+          preview: conversation.last_message_preview,
+          unread: unreadConv.has(conversation.id),
+        }))),
     )
     return rows.sort((a, b) => {
       if (a.lastMessageAt && b.lastMessageAt) return b.lastMessageAt.localeCompare(a.lastMessageAt)

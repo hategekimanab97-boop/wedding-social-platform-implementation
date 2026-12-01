@@ -16,6 +16,8 @@ export function safeNext(next: string | null) {
 export function friendlyAuthError(error: AuthError | Error): string {
   const code = 'code' in error ? (error as AuthError).code : undefined
   const msg = error.message.toLowerCase()
+  if (code === 'email_provider_disabled')
+    return 'Email sign-in is disabled for this Supabase project. Enable the Email provider in Supabase Authentication settings.'
   if (code === 'email_not_confirmed' || msg.includes('not confirmed'))
     return 'Please verify your email first. Check your inbox for the confirmation link.'
   if (code === 'weak_password' || msg.includes('password should'))

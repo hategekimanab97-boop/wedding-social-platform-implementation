@@ -1,15 +1,15 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { ImagePlus, Plus } from 'lucide-react'
+import { CalendarHeart, ImagePlus, MapPin, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePortal, useProfile, useSubmissionGuard, useWedding } from '@/components/portal/portal-context'
 import { PageHeader } from '@/components/portal/app-shell'
 import { UserAvatar } from '@/components/user-avatar'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSignedUrl, validateImage } from '@/lib/media'
-import { timeAgo, weddingDateLabel } from '@/lib/format'
+import { validateImage } from '@/lib/media'
+import { weddingDateLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useStories, type StoryGroup } from './use-stories'
 import { StoryComposer } from './story-composer'
@@ -19,7 +19,7 @@ export function StoriesView() {
   const { userId } = usePortal()
   const { data: me } = useProfile(userId)
   const { data: wedding } = useWedding()
-  const { groups, isLoading, mutate } = useStories()
+  const { groups, isLoading, error, mutate } = useStories()
   const guard = useSubmissionGuard()
   const inputRef = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState<File | null>(null)
@@ -40,14 +40,6 @@ export function StoriesView() {
         </Button>
       </PageHeader>
 
-      {wedding && (wedding.wedding_date || wedding.location) && (
-        <p className="px-4 text-sm text-muted-foreground md:px-8">
-          {[weddingDateLabel(wedding.wedding_date, wedding.timezone), wedding.venue, wedding.location]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-      )}
-
       <div className="no-scrollbar flex gap-4 overflow-x-auto px-4 py-5 md:px-8" role="list" aria-label="Live stories">
         <div role="listitem" className="flex w-18 shrink-0 flex-col items-center gap-1.5">
           <div className="relative">
@@ -65,7 +57,7 @@ export function StoriesView() {
             <button
               type="button"
               onClick={pickImage}
-              className="absolute bottom-0 right-0 flex size-6 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground"
+              className="absolute bottom-0 right-0 flex size-6 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground after:absolute after:-inset-2.5 after:content-['']"
               aria-label="Add story"
             >
               <Plus className="size-3.5" strokeWidth={3} aria-hidden="true" />
@@ -101,26 +93,43 @@ export function StoriesView() {
         ))}
       </div>
 
-      <section className="px-4 pb-8 md:px-8" aria-labelledby="live-heading">
-        <h2 id="live-heading" className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          Live now
+      {error && (
+        <div className="mx-4 mb-4 flex flex-col items-center gap-3 rounded-2xl border border-dashed py-6 text-center md:mx-8" role="alert">
+          <p className="font-medium">Stories couldn&apos;t be loaded.</p>
+          <p className="text-sm text-muted-foreground">Check your connection and try again.</p>
+          <Button
+            onClick={() => {
+              void mutate().catch((refreshError: unknown) => console.error('Could not reload stories:', refreshError))
+            }}
+            variant="outline"
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+
+      <section
+        className="mx-4 mb-8 mt-2 flex flex-col gap-4 rounded-3xl bg-primary/10 px-6 py-5 md:mx-8 md:px-8"
+        aria-labelledby="wedding-details-heading"
+      >
+        <h2 id="wedding-details-heading" className="font-serif text-2xl font-semibold">
+          {wedding?.title?.trim() || 'Wedding details'}
         </h2>
-        {!isLoading && ordered.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed py-16 text-center">
-            <ImagePlus className="size-10 text-muted-foreground" aria-hidden="true" />
-            <p className="font-medium">No stories yet</p>
-            <p className="text-sm text-muted-foreground">Be the first to share a moment. Stories last 24 hours.</p>
-            <Button onClick={pickImage} variant="outline">
-              Add story
-            </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {ordered.map((g, i) => (
-              <StoryTile key={g.authorId} group={g} onOpen={() => setViewing({ list: ordered, index: i })} />
-            ))}
-          </div>
-        )}
+        <div className="flex flex-col gap-3 text-sm sm:text-base">
+          <p className="flex items-center gap-3">
+            <CalendarHeart className="size-5 shrink-0" aria-hidden="true" />
+            <span>
+              {weddingDateLabel(wedding?.wedding_date ?? null, wedding?.timezone ?? 'UTC') ?? 'Date to be announced'}
+            </span>
+          </p>
+          <p className="flex items-center gap-3">
+            <MapPin className="size-5 shrink-0" aria-hidden="true" />
+            <span>
+              {[...new Set([wedding?.venue, wedding?.location].map((value) => value?.trim()).filter(Boolean))]
+                .join(', ') || 'Location to be announced'}
+            </span>
+          </p>
+        </div>
       </section>
 
       <input
@@ -158,39 +167,5 @@ export function StoriesView() {
         />
       )}
     </div>
-  )
-}
-
-function StoryTile({ group, onOpen }: { group: StoryGroup; onOpen: () => void }) {
-  const latest = group.stories[group.stories.length - 1]
-  const url = useSignedUrl('guest-stories', latest.image_path)
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group relative aspect-[9/16] overflow-hidden rounded-2xl bg-muted text-left"
-      aria-label={`Open ${group.name}'s story`}
-    >
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt="" className="size-full object-cover transition-transform group-hover:scale-105" />
-      ) : (
-        <Skeleton className="size-full" />
-      )}
-      <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/60 to-transparent p-3 text-white">
-        <span className="story-ring rounded-full p-[2px]">
-          <UserAvatar name={group.name} path={group.avatarPath} className="size-8 border-2 border-black/20" />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{group.name}</p>
-          <p className="text-xs text-white/80">{timeAgo(latest.created_at)}</p>
-        </div>
-      </div>
-      {group.stories.length > 1 && (
-        <span className="absolute bottom-3 right-3 rounded-full bg-black/50 px-2 py-0.5 text-xs text-white">
-          {group.stories.length}
-        </span>
-      )}
-    </button>
   )
 }

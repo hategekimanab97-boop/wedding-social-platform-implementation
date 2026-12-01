@@ -30,7 +30,7 @@ export function GalleryToolbar({
   ]
   const chip = (active: boolean) =>
     cn(
-      'shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors',
+      'min-h-11 shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors',
       active ? 'border-foreground bg-foreground text-background' : 'hover:bg-muted',
     )
   return (
@@ -61,7 +61,7 @@ export function GalleryToolbar({
             role="radio"
             aria-checked={sort === s.value}
             onClick={() => onSort(s.value)}
-            className={cn('rounded-md px-2 py-1', sort === s.value ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('min-h-11 rounded-md px-2 py-1', sort === s.value ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground')}
           >
             {s.label}
           </button>

@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect } from 'react'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { CLOSED_MESSAGE, isSubmissionOpen, type SessionContext, type Wedding } from '@/lib/types'
@@ -9,7 +9,36 @@ import { CLOSED_MESSAGE, isSubmissionOpen, type SessionContext, type Wedding } f
 const PortalContext = createContext<SessionContext | null>(null)
 
 export function PortalProvider({ value, children }: { value: SessionContext; children: React.ReactNode }) {
-  return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>
+  return (
+    <PortalContext.Provider value={value}>
+      <WeddingRealtime weddingId={value.weddingId} />
+      {children}
+    </PortalContext.Provider>
+  )
+}
+
+function WeddingRealtime({ weddingId }: { weddingId: string }) {
+  const { mutate } = useSWRConfig()
+
+  useEffect(() => {
+    const supabase = createClient()
+    const channel = supabase
+      .channel(`wedding-${weddingId}-${crypto.randomUUID()}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'weddings', filter: `id=eq.${weddingId}` },
+        () => {
+          void mutate(['wedding', weddingId])
+        },
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [weddingId, mutate])
+
+  return null
 }
 
 export function usePortal() {
@@ -41,20 +70,6 @@ export function useWedding() {
       .single()
     return data
   })
-
-  const { mutate } = swr
-  useEffect(() => {
-    const supabase = createClient()
-    const channel = supabase
-      .channel(`wedding-${weddingId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'weddings', filter: `id=eq.${weddingId}` }, () =>
-        mutate(),
-      )
-      .subscribe()
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [weddingId, mutate])
 
   return swr
 }

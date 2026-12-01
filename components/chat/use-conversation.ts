@@ -11,7 +11,7 @@ export function useMessages(conversationId: string | null | undefined, onIncomin
     const { data, error } = await createClient()
       .from('messages')
       .select(
-        'id, conversation_id, wedding_id, sender_id, recipient, kind, body, media_path, duration_seconds, client_id, created_at, message_reads(user_id, read_at)',
+        'id, conversation_id, wedding_id, sender_id, recipient, kind, body, media_path, duration_seconds, client_id, created_at, deleted_at, message_reads(user_id, read_at)',
       )
       .eq('conversation_id', conversationId!)
       .order('created_at', { ascending: true })
@@ -33,6 +33,7 @@ export function useMessages(conversationId: string | null | undefined, onIncomin
           onIncoming?.(payload.new as Message)
         },
       )
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` }, () => mutate())
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reads' }, () => mutate())
       .subscribe()
     return () => {

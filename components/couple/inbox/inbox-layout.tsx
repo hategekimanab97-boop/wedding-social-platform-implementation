@@ -16,17 +16,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useInbox, type InboxRow } from './use-inbox'
 
 export function InboxLayout({ children }: { children: React.ReactNode }) {
-  const params = useParams<{ guestId?: string }>()
-  const activeId = params.guestId
+  const params = useParams<{ guestId?: string; conversationId?: string }>()
+  const activeId = params.guestId ?? params.conversationId
   const { data: rows, isLoading, mutate } = useInbox()
   const [query, setQuery] = useState('')
   const filtered = (rows ?? []).filter((r) => r.name.toLowerCase().includes(query.trim().toLowerCase()))
 
   return (
-    <div className="flex h-[calc(100dvh-7.5rem)] md:h-dvh">
+    <div className="flex h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] lg:h-dvh">
       <section
         aria-label="Guest conversations"
-        className={cn('flex w-full flex-col border-r md:w-80 lg:w-96', activeId && 'hidden md:flex')}
+        className={cn('flex w-full flex-col border-r lg:w-80 xl:w-96', activeId && 'hidden lg:flex')}
       >
         <div className="flex flex-col gap-3 px-4 pb-3 pt-5">
           <h1 className="font-serif text-3xl font-semibold">Guests</h1>
@@ -62,11 +62,16 @@ export function InboxLayout({ children }: { children: React.ReactNode }) {
             </li>
           )}
           {filtered.map((r) => (
-            <InboxItem key={r.guestId} row={r} active={r.guestId === activeId} onRemoved={() => mutate()} />
+            <InboxItem
+              key={r.guestId ?? r.conversationId}
+              row={r}
+              active={r.guestId ? r.guestId === activeId : r.conversationId === activeId}
+              onRemoved={() => mutate()}
+            />
           ))}
         </ul>
       </section>
-      <div className={cn('min-w-0 flex-1', !activeId && 'hidden md:flex')}>{children}</div>
+      <div className={cn('min-w-0 flex-1', !activeId && 'hidden lg:flex')}>{children}</div>
     </div>
   )
 }
@@ -90,7 +95,10 @@ function InboxItem({ row, active, onRemoved }: { row: InboxRow; active: boolean;
 
   return (
     <li className={cn('group relative flex items-center hover:bg-muted/60', active && 'bg-muted')}>
-      <Link href={`/couple/guests/${row.guestId}`} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
+      <Link
+        href={row.guestId ? `/couple/guests/${row.guestId}` : `/couple/guests/conversation/${row.conversationId}`}
+        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3"
+      >
         <UserAvatar name={row.name} path={row.avatarPath} className="size-14" />
         <div className="min-w-0 flex-1">
           <p className={cn('truncate', row.unread ? 'font-semibold' : 'font-medium')}>{row.name}</p>
@@ -101,20 +109,22 @@ function InboxItem({ row, active, onRemoved }: { row: InboxRow; active: boolean;
         </div>
         {row.unread && <span className="size-2.5 shrink-0 rounded-full bg-red-500" aria-label="Unread" />}
       </Link>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="ghost" size="icon" className="mr-2 shrink-0" aria-label={`Options for ${row.name}`}>
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem variant="destructive" onClick={remove}>
-            <UserMinus aria-hidden="true" /> Remove from inbox
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {row.guestId && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" size="icon" className="mr-2 shrink-0" aria-label={`Options for ${row.name}`}>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem variant="destructive" onClick={remove}>
+              <UserMinus aria-hidden="true" /> Remove from inbox
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </li>
   )
 }

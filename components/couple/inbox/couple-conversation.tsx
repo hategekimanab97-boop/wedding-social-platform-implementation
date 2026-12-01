@@ -14,19 +14,34 @@ import { UserAvatar } from '@/components/user-avatar'
 import { buttonVariants } from '@/components/ui/button'
 import { AddToGalleryDialog } from './add-to-gallery-dialog'
 
-export function CoupleConversation({ guestId }: { guestId: string }) {
+export function CoupleConversation({ guestId, conversationId: deletedConversationId }: { guestId?: string; conversationId?: string }) {
   const { weddingId, userId } = usePortal()
   const { mutate: globalMutate } = useSWRConfig()
   const { data: couple } = useCouple()
   const [publishing, setPublishing] = useState<Message | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
-  const { data: info, isLoading: infoLoading } = useSWR(['guest-conv', guestId], async () => {
+  const conversationKey = guestId ?? deletedConversationId
+  const { data: info, isLoading: infoLoading } = useSWR(conversationKey ? ['guest-conv', weddingId, conversationKey] : null, async () => {
     const supabase = createClient()
+    if (deletedConversationId) {
+      const { data, error } = await supabase
+        .from('conversations')
+        .select('id')
+        .eq('wedding_id', weddingId)
+        .eq('id', deletedConversationId)
+        .is('guest_id', null)
+        .maybeSingle()
+      if (error) throw error
+      return { profile: null, conversationId: data?.id ?? null }
+    }
+    if (!guestId) return { profile: null, conversationId: null }
     const [profile, conv] = await Promise.all([
       supabase.from('profiles').select('full_name, avatar_path').eq('id', guestId).maybeSingle(),
       supabase.from('conversations').select('id').eq('wedding_id', weddingId).eq('guest_id', guestId).maybeSingle(),
     ])
+    if (profile.error) throw profile.error
+    if (conv.error) throw conv.error
     return { profile: profile.data, conversationId: conv.data?.id ?? null }
   })
   const conversationId = info?.conversationId
@@ -54,12 +69,16 @@ export function CoupleConversation({ guestId }: { guestId: string }) {
   }, [messages?.length])
 
   const to = (r: Message['recipient']) =>
-    r === 'BOTH' ? 'both of you' : r === 'BRIDE' ? (couple?.bride?.full_name ?? 'Deborah') : (couple?.groom?.full_name ?? 'Justin')
+    r === 'BOTH'
+      ? 'both of you'
+      : r === 'BRIDE'
+        ? (couple?.bride?.full_name ?? 'the former bride account')
+        : (couple?.groom?.full_name ?? 'the former groom account')
 
   const readers = (m: Message) =>
     (m.message_reads ?? []).map((r) => couple?.byId.get(r.user_id)?.full_name.split(' ').slice(-1)[0]).filter(Boolean)
 
-  if (!infoLoading && !info?.profile) {
+  if (!infoLoading && (guestId ? !info?.profile : !info?.conversationId)) {
     return <p className="m-auto p-8 text-sm text-muted-foreground">This guest could not be found.</p>
   }
 
@@ -68,12 +87,12 @@ export function CoupleConversation({ guestId }: { guestId: string }) {
   return (
     <div className="flex h-full w-full flex-col">
       <header className="flex items-center gap-3 border-b px-3 py-3">
-        <Link href="/couple/guests" className={buttonVariants({ variant: 'ghost', size: 'icon-lg', className: 'md:hidden' })} aria-label="Back to guests">
+        <Link href="/couple/guests" className={buttonVariants({ variant: 'ghost', size: 'icon-lg', className: 'lg:hidden' })} aria-label="Back to guests">
           <ArrowLeft aria-hidden="true" />
         </Link>
         <UserAvatar name={info?.profile?.full_name} path={info?.profile?.avatar_path} className="size-10" />
         <div className="min-w-0">
-          <h2 className="truncate font-semibold">{info?.profile?.full_name ?? '…'}</h2>
+          <h2 className="truncate font-semibold">{info?.profile?.full_name ?? (info?.conversationId ? 'Deleted account' : '…')}</h2>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Lock className="size-3" aria-hidden="true" /> Private conversation
           </p>

@@ -32,7 +32,7 @@ export interface Message {
   id: string
   conversation_id: string
   wedding_id: string
-  sender_id: string
+  sender_id: string | null
   recipient: Recipient
   kind: 'text' | 'image' | 'voice'
   body: string | null
@@ -40,6 +40,7 @@ export interface Message {
   duration_seconds: number | null
   client_id: string | null
   created_at: string
+  deleted_at: string | null
   message_reads?: { user_id: string; read_at: string }[]
 }
 

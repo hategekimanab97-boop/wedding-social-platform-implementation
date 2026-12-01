@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import { createClient } from '@/lib/supabase/client'
 
@@ -99,15 +100,48 @@ export class UploadError extends Error {
   }
 }
 
-export function useSignedUrl(bucket: Bucket, path: string | null | undefined) {
+export function useSignedUrl(bucket: Bucket, path: string | null | undefined, expiresAt?: string) {
+  const [expired, setExpired] = useState(false)
+  const expiresAtMs = expiresAt ? Date.parse(expiresAt) : null
+
+  useEffect(() => {
+    if (!expiresAt) {
+      setExpired(false)
+      return
+    }
+
+    const remaining = Date.parse(expiresAt) - Date.now()
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      setExpired(true)
+      return
+    }
+
+    setExpired(false)
+    const timer = setTimeout(() => setExpired(true), remaining)
+    return () => clearTimeout(timer)
+  }, [expiresAt])
+
+  const canSign =
+    Boolean(path) &&
+    !expired &&
+    (expiresAtMs === null || (Number.isFinite(expiresAtMs) && expiresAtMs > Date.now()))
+
   const { data } = useSWR(
-    path ? ['signed', bucket, path] : null,
+    canSign && path ? ['signed', bucket, path, expiresAt] : null,
     async () => {
-      const { data, error } = await createClient().storage.from(bucket).createSignedUrl(path!, 60 * 60)
+      const expiresIn = expiresAtMs === null
+        ? 60 * 60
+        : Math.min(60 * 60, Math.floor((expiresAtMs - Date.now()) / 1000))
+      if (expiresIn < 1) return null
+      const { data, error } = await createClient().storage.from(bucket).createSignedUrl(path!, expiresIn)
       if (error) throw error
       return data.signedUrl
     },
-    { revalidateOnFocus: false, dedupingInterval: 50 * 60 * 1000 },
+    {
+      revalidateOnFocus: Boolean(expiresAt),
+      refreshInterval: expiresAt ? 50 * 60 * 1000 : 0,
+      dedupingInterval: expiresAt ? 60 * 1000 : 50 * 60 * 1000,
+    },
   )
-  return data
+  return canSign ? data ?? undefined : undefined
 }

@@ -29,7 +29,7 @@ export function useStories() {
     async () => {
       const { data, error } = await createClient()
         .from('stories')
-        .select('id, author_id, image_path, created_at, expires_at, author:profiles(full_name, avatar_path)')
+        .select('id, author_id, image_path, created_at, expires_at, author:profiles!stories_author_profile_fkey(full_name, avatar_path)')
         .eq('wedding_id', weddingId)
         .gt('expires_at', new Date().toISOString())
         .order('created_at', { ascending: true })
@@ -40,6 +40,18 @@ export function useStories() {
   )
 
   const { mutate } = swr
+
+  useEffect(() => {
+    const expiries = (swr.data ?? []).map((story) => Date.parse(story.expires_at))
+    const nextExpiry = Math.min(...expiries.filter(Number.isFinite))
+    if (!Number.isFinite(nextExpiry)) return
+
+    const timer = setTimeout(() => {
+      void mutate()
+    }, Math.max(0, nextExpiry - Date.now() + 10))
+    return () => clearTimeout(timer)
+  }, [swr.data, mutate])
+
   useEffect(() => {
     const supabase = createClient()
     const channel = supabase

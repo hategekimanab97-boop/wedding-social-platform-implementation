@@ -11,7 +11,7 @@ export interface NotificationRow {
   is_read: boolean
   updated_at: string
   conversation: {
-    guest_id: string
+    guest_id: string | null
     last_message_preview: string | null
     last_message_at: string | null
     guest: { full_name: string; avatar_path: string | null } | null

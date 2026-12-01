@@ -15,13 +15,13 @@ export function MessageBubble({
   footer,
   onAddToGallery,
 }: {
-  message: Pick<Message, 'kind' | 'body' | 'media_path' | 'duration_seconds'> & { localUrl?: string }
+  message: Pick<Message, 'kind' | 'body' | 'media_path' | 'duration_seconds' | 'deleted_at'> & { localUrl?: string }
   mine: boolean
   footer?: React.ReactNode
   onAddToGallery?: () => void
 }) {
   const bucket = message.kind === 'voice' ? 'voice-notes' : 'private-message-media'
-  const signed = useSignedUrl(bucket, message.localUrl ? null : message.media_path)
+  const signed = useSignedUrl(bucket, message.deleted_at || message.localUrl ? null : message.media_path)
   const src = message.localUrl ?? signed
   const [open, setOpen] = useState(false)
 
@@ -34,7 +34,9 @@ export function MessageBubble({
           message.kind === 'image' ? 'p-1' : 'px-4 py-2.5',
         )}
       >
-        {message.kind === 'image' && (
+        {message.deleted_at ? (
+          <p className="px-1 text-sm italic text-muted-foreground">Message unsent</p>
+        ) : message.kind === 'image' ? (
           <button type="button" onClick={() => setOpen(true)} className="block" aria-label="View image full screen">
             {src ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -43,8 +45,9 @@ export function MessageBubble({
               <div className="h-48 w-56 animate-pulse rounded-[1.25rem] bg-foreground/10" />
             )}
           </button>
-        )}
-        {message.kind === 'voice' && <VoicePlayer src={src} duration={Number(message.duration_seconds ?? 0)} inverted={mine} />}
+        ) : message.kind === 'voice' ? (
+          <VoicePlayer src={src} duration={Number(message.duration_seconds ?? 0)} inverted={mine} />
+        ) : null}
         {message.body && (
           <p className={cn('whitespace-pre-wrap break-words text-[15px] leading-relaxed', message.kind === 'image' && 'px-3 pb-2 pt-1.5')}>
             {message.body}
@@ -52,7 +55,7 @@ export function MessageBubble({
         )}
       </div>
       {footer}
-      {message.kind === 'image' && (
+      {!message.deleted_at && message.kind === 'image' && (
         <Lightbox src={open ? src : null} alt="Shared photo" onClose={() => setOpen(false)}>
           {onAddToGallery && (
             <Button

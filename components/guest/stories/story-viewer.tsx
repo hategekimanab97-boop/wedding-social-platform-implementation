@@ -36,7 +36,7 @@ export function StoryViewer({
   const group = groups[g]
   const story = group?.stories[s]
   const isOwner = story?.author_id === userId
-  const url = useSignedUrl('guest-stories', story?.image_path)
+  const url = useSignedUrl('guest-stories', story?.image_path, story?.expires_at)
 
   const next = useCallback(() => {
     setElapsed(0)
@@ -62,6 +62,17 @@ export function StoryViewer({
     const t = setInterval(() => setElapsed((e) => e + 100), 100)
     return () => clearInterval(t)
   }, [paused, showViewers, url])
+
+  useEffect(() => {
+    if (!story) return
+    const remaining = Date.parse(story.expires_at) - Date.now()
+    if (remaining <= 0) {
+      next()
+      return
+    }
+    const timer = setTimeout(next, remaining)
+    return () => clearTimeout(timer)
+  }, [story?.id, story?.expires_at, next])
 
   useEffect(() => {
     if (elapsed >= DURATION) next()

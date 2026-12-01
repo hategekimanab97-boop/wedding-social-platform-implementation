@@ -47,13 +47,23 @@ export function NotificationsView() {
                 {group.list.map((n) => (
                   <li key={n.id}>
                     <Link
-                      href={`/couple/guests/${n.conversation?.guest_id}`}
+                      href={
+                        n.conversation?.guest_id
+                          ? `/couple/guests/${n.conversation.guest_id}`
+                          : `/couple/guests/conversation/${n.conversation_id}`
+                      }
                       className={cn('flex items-center gap-3 px-4 py-3 hover:bg-muted/60 md:px-8', !n.is_read && 'bg-accent/40')}
                     >
-                      <UserAvatar name={n.conversation?.guest?.full_name} path={n.conversation?.guest?.avatar_path} className="size-12" />
+                      <UserAvatar
+                        name={n.conversation?.guest_id ? n.conversation?.guest?.full_name : 'Deleted account'}
+                        path={n.conversation?.guest?.avatar_path}
+                        className="size-12"
+                      />
                       <div className="min-w-0 flex-1 text-sm">
                         <p>
-                          <span className="font-semibold">{n.conversation?.guest?.full_name ?? 'A guest'}</span>{' '}
+                          <span className="font-semibold">
+                            {n.conversation?.guest_id ? n.conversation?.guest?.full_name ?? 'A guest' : 'Deleted account'}
+                          </span>{' '}
                           {n.is_read ? 'messaged you' : 'sent you new messages'}
                         </p>
                         <p className="truncate text-muted-foreground">{n.conversation?.last_message_preview}</p>

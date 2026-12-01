@@ -1,9 +1,10 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { Camera, KeyRound, Loader2, Mail, Monitor, Moon, ShieldCheck, Sun, Trash2, UserRound } from 'lucide-react'
 import { useTheme } from 'next-themes'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { authCallbackUrl, friendlyAuthError } from '@/lib/auth-client'
@@ -18,6 +19,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import type { Role } from '@/lib/types'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 const ROLE_LABEL = { GUEST: 'Guest', BRIDE: 'Bride', GROOM: 'Groom' } as const
 
@@ -127,8 +137,136 @@ export function ProfileView() {
         </div>
       </Section>
       <ThemeSection />
+      <DeleteAccountSection role={role} />
       <SignOutButton variant="destructive" className="h-10" />
     </div>
+  )
+}
+
+function DeleteAccountSection({ role }: { role: Role }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function deleteAccount() {
+    if (confirmation !== 'DELETE') return
+    setBusy(true)
+    try {
+      const supabase = createClient()
+      const { data, error: sessionError } = await supabase.auth.getSession()
+      if (sessionError || !data.session) {
+        toast.error('Your session expired. Sign in again and retry.')
+        return
+      }
+
+      const response = await fetch('/api/account/delete', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${data.session.access_token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password }),
+      })
+      let result: { error?: string } | null = null
+      try {
+        result = await response.json()
+      } catch {
+        result = null
+      }
+      if (!response.ok) {
+        toast.error(result?.error ?? 'Could not delete the account. Please try again.')
+        return
+      }
+
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+      if (signOutError) console.error('Account was deleted, but the local session could not be cleared:', signOutError)
+      router.replace('/auth/login')
+      router.refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not reach the account service. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section icon={Trash2} title="Delete account">
+      <p className="text-sm text-muted-foreground">
+        Permanently delete your login, profile and stories. Shared message history will be kept, but your identity will be removed.
+      </p>
+      {role !== 'GUEST' && (
+        <p className="text-sm text-muted-foreground">
+          The last couple manager cannot delete their account. Add another BRIDE or GROOM manager first.
+        </p>
+      )}
+      <Button variant="destructive" className="self-start" onClick={() => setOpen(true)}>
+        <Trash2 aria-hidden="true" /> Delete account
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!busy) {
+            setOpen(nextOpen)
+            if (!nextOpen) {
+              setPassword('')
+              setConfirmation('')
+            }
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete your account permanently?</DialogTitle>
+            <DialogDescription>
+              Your profile and stories will be deleted. Messages and shared attachments will remain with your identity anonymized.
+              This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="delete-account-password">Current password</Label>
+              <Input
+                id="delete-account-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="delete-account-confirmation">Type DELETE to confirm</Label>
+              <Input
+                id="delete-account-confirmation"
+                autoComplete="off"
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+                required
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setOpen(false)
+                setPassword('')
+                setConfirmation('')
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={busy || !password || confirmation !== 'DELETE'} onClick={deleteAccount}>
+              {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Delete my account
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Section>
   )
 }
 
@@ -254,6 +392,9 @@ function PasswordSection({ email }: { email: string }) {
 
 function ThemeSection() {
   const { theme, setTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+
   const options = [
     { value: 'light', label: 'Light', icon: Sun },
     { value: 'dark', label: 'Dark', icon: Moon },
@@ -267,11 +408,11 @@ function ThemeSection() {
             key={o.value}
             type="button"
             role="radio"
-            aria-checked={theme === o.value}
+            aria-checked={mounted && theme === o.value}
             onClick={() => setTheme(o.value)}
             className={cn(
               'flex flex-col items-center gap-1.5 rounded-xl border p-3 text-sm',
-              theme === o.value ? 'border-primary bg-accent text-accent-foreground' : 'hover:bg-muted',
+              mounted && theme === o.value ? 'border-primary bg-accent text-accent-foreground' : 'hover:bg-muted',
             )}
           >
             <o.icon className="size-5" aria-hidden="true" />

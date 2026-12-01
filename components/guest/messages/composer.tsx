@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ImageIcon, Mic, Pause, Play, Send, Square, Trash2, X } from 'lucide-react'
+import { ImageIcon, Loader2, Mic, Pause, Play, Send, Square, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { validateImage } from '@/lib/media'
 import { durationLabel } from '@/lib/format'
 import { useSubmissionGuard } from '@/components/portal/portal-context'
 import { useVoiceRecorder } from '@/components/chat/use-voice-recorder'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 
 export type Outgoing =
   | { kind: 'text'; body: string }
@@ -23,6 +24,9 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
   const rec = useVoiceRecorder()
   const audioRef = useRef<HTMLAudioElement>(null)
   const [replaying, setReplaying] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
+  const [noiseReduction, setNoiseReduction] = useState(false)
+  const [noiseReductionSupported, setNoiseReductionSupported] = useState(false)
 
   useEffect(() => {
     if (!image) return setPreview(null)
@@ -34,6 +38,17 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
   useEffect(() => {
     if (rec.error) toast.error(rec.error)
   }, [rec.error])
+
+  useEffect(() => {
+    setReplaying(false)
+    setPreviewError(false)
+  }, [rec.url])
+
+  useEffect(() => {
+    setNoiseReductionSupported(
+      navigator.mediaDevices?.getSupportedConstraints().noiseSuppression === true,
+    )
+  }, [])
 
   async function submit() {
     if (!(await guard())) return
@@ -52,6 +67,23 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
     rec.reset()
   }
 
+  async function togglePreview() {
+    const audio = audioRef.current
+    if (!audio) return
+    if (replaying) {
+      audio.pause()
+      return
+    }
+
+    setPreviewError(false)
+    try {
+      await audio.play()
+    } catch {
+      setReplaying(false)
+      setPreviewError(true)
+    }
+  }
+
   if (rec.state !== 'idle') {
     return (
       <div className="flex items-center gap-2 rounded-full border bg-card px-2 py-1.5">
@@ -64,13 +96,18 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
               <span className="size-2.5 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
               <span className="tabular-nums">Recording {durationLabel(rec.seconds)}</span>
             </>
+          ) : rec.state === 'processing' ? (
+            <>
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              <span>Preparing voice note…</span>
+            </>
           ) : (
             <>
               <Button
                 variant="ghost"
                 size="icon"
                 aria-label={replaying ? 'Pause replay' : 'Replay recording'}
-                onClick={() => (replaying ? audioRef.current?.pause() : audioRef.current?.play())}
+                onClick={togglePreview}
               >
                 {replaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
               </Button>
@@ -82,8 +119,13 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
                   onPlay={() => setReplaying(true)}
                   onPause={() => setReplaying(false)}
                   onEnded={() => setReplaying(false)}
+                  onError={() => {
+                    setReplaying(false)
+                    setPreviewError(true)
+                  }}
                 />
               )}
+              {previewError && <span className="text-xs text-destructive" role="status">This recording could not be played.</span>}
             </>
           )}
         </div>
@@ -91,11 +133,11 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
           <Button size="icon-lg" variant="secondary" onClick={rec.stop} aria-label="Stop recording">
             <Square className="fill-current" aria-hidden="true" />
           </Button>
-        ) : (
+        ) : rec.state === 'recorded' ? (
           <Button size="icon-lg" className="rounded-full" onClick={sendVoice} aria-label="Send voice note" disabled={disabled}>
             <Send aria-hidden="true" />
           </Button>
-        )}
+        ) : null}
       </div>
     )
   }
@@ -159,7 +201,7 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
             size="icon-lg"
             className="rounded-full"
             aria-label="Record voice note"
-            onClick={async () => (await guard()) && rec.start()}
+            onClick={async () => (await guard()) && rec.start(noiseReduction)}
           >
             <Mic aria-hidden="true" />
           </Button>
@@ -181,6 +223,18 @@ export function Composer({ onSend, disabled }: { onSend: (o: Outgoing) => void; 
           setImage(f)
         }}
       />
+      <label className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
+        <span>
+          Reduce background noise
+          {!noiseReductionSupported && <span className="ml-1">(not supported by this browser)</span>}
+        </span>
+        <Switch
+          checked={noiseReduction}
+          disabled={!noiseReductionSupported}
+          onCheckedChange={setNoiseReduction}
+          aria-label="Reduce background noise in voice notes"
+        />
+      </label>
     </div>
   )
 }

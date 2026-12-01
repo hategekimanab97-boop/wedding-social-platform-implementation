@@ -30,7 +30,7 @@ export function AppShell({ items, children, label }: { items: NavItem[]; childre
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col border-r bg-sidebar px-3 py-6 md:flex lg:w-64">
+      <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col border-r bg-sidebar px-3 py-6 lg:flex lg:w-64">
         <Link href={items[0].href} className="mb-8 flex items-center gap-3 px-2" aria-label="Home">
           <LogoMark className="size-10 shrink-0 text-base" />
           <span className="hidden font-serif text-xl font-semibold italic lg:inline">Deborah &amp; Justin</span>
@@ -62,17 +62,17 @@ export function AppShell({ items, children, label }: { items: NavItem[]; childre
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur md:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur lg:hidden">
           <Link href={items[0].href} className="flex items-center gap-2" aria-label="Home">
             <LogoMark className="size-8 text-sm" />
             <span className="font-serif text-lg font-semibold italic">Deborah &amp; Justin</span>
           </Link>
           <ThemeToggle />
         </header>
-        <main className="flex-1 pb-20 md:pb-0">{children}</main>
+        <main className="flex-1 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">{children}</main>
         <nav
           aria-label={label}
-          className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-stretch justify-around border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 flex h-[calc(4rem+env(safe-area-inset-bottom))] items-stretch justify-around border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
         >
           {items.map((item) => {
             const active = isActive(item.href)
@@ -82,7 +82,7 @@ export function AppShell({ items, children, label }: { items: NavItem[]; childre
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]',
+                  'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] leading-tight',
                   active ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
