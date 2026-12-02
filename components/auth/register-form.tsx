@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Loader2, MailCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { authCallbackUrl, friendlyAuthError } from '@/lib/auth-client'
-import { uploadAvatar } from '@/lib/profile-actions'
+import { uploadAvatar, uploadSignupAvatar } from '@/lib/profile-actions'
 import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { AvatarPicker } from '@/components/auth/avatar-picker'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,8 @@ export function RegisterForm() {
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
   const [accountExists, setAccountExists] = useState(false)
+  const [avatarUploadWarning, setAvatarUploadWarning] = useState<string | null>(null)
+  const [avatarUploadFailed, setAvatarUploadFailed] = useState(false)
   const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('signup-email-resend')
 
   async function onSubmit(e: React.FormEvent) {
@@ -77,6 +79,7 @@ export function RegisterForm() {
     }
 
     const supabase = createClient()
+    const signupAvatarToken = avatar ? `${crypto.randomUUID()}${crypto.randomUUID()}` : null
     let signupResult: Awaited<ReturnType<typeof supabase.auth.signUp>>
     try {
       signupResult = await supabase.auth.signUp({
@@ -84,7 +87,15 @@ export function RegisterForm() {
         password,
         options: {
           emailRedirectTo: authCallbackUrl('/'),
-          data: { full_name: fullName.trim() },
+          data: {
+            full_name: fullName.trim(),
+            ...(signupAvatarToken
+              ? {
+                  signup_avatar_token: signupAvatarToken,
+                  signup_avatar_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+                }
+              : {}),
+          },
         },
       })
     } catch (signupError) {
@@ -116,8 +127,32 @@ export function RegisterForm() {
       setLoading(false)
       return
     }
+    let avatarUploadFailedDuringSignup = false
+    if (avatar && signupAvatarToken && data.user) {
+      try {
+        await uploadSignupAvatar(data.user.id, avatar, signupAvatarToken)
+      } catch (uploadError) {
+        console.error('Could not attach the selected signup photo:', uploadError)
+        if (data.session) {
+          try {
+            await uploadAvatar(data.user.id, avatar, null)
+          } catch (fallbackError) {
+            console.error('Could not upload the signup photo using the active session:', fallbackError)
+            avatarUploadFailedDuringSignup = true
+            setAvatarUploadFailed(true)
+          }
+        } else {
+          setAvatarUploadWarning(
+            'Your account was created, but we could not save this photo. You can upload it from your profile after verifying your email.',
+          )
+        }
+      }
+    }
     if (data.session && data.user) {
-      if (avatar) await uploadAvatar(data.user.id, avatar, null).catch(() => null)
+      if (avatarUploadFailedDuringSignup) {
+        setLoading(false)
+        return
+      }
       window.location.assign('/')
       return
     }
@@ -185,6 +220,16 @@ export function RegisterForm() {
     )
   }
 
+  if (avatarUploadFailed) {
+    return (
+      <AuthShell title="Your account is ready" subtitle="The selected photo could not be saved. You can upload it from your profile.">
+        <Button type="button" className="w-full" onClick={() => window.location.assign('/guest/profile')}>
+          Go to profile
+        </Button>
+      </AuthShell>
+    )
+  }
+
   if (sentTo) {
     return (
       <AuthShell
@@ -197,6 +242,11 @@ export function RegisterForm() {
             If you receive a link, open it to verify your account. You can add a profile photo from your profile once
             you&apos;re in.
           </p>
+          {avatarUploadWarning && (
+            <p role="alert" className="text-destructive">
+              {avatarUploadWarning}
+            </p>
+          )}
           <FormError message={error} />
           {resent && (
             <p role="status">
