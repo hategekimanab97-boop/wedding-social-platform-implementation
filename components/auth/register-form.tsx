@@ -21,6 +21,7 @@ export function RegisterForm() {
   const [loading, setLoading] = useState(false)
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
+  const [accountExists, setAccountExists] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -28,9 +29,53 @@ export function RegisterForm() {
     setLoading(true)
     setError(null)
     setResent(false)
+    const normalizedEmail = email.trim().toLowerCase()
+    let accountCheckResponse: Response
+    try {
+      accountCheckResponse = await fetch('/api/auth/check-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail }),
+      })
+    } catch {
+      setError('We could not check this email right now. Please try again.')
+      setLoading(false)
+      return
+    }
+
+    if (!accountCheckResponse.ok) {
+      setError(
+        accountCheckResponse.status === 429
+          ? 'Too many attempts. Please wait and try again.'
+          : 'We could not check this email right now. Please try again.',
+      )
+      setLoading(false)
+      return
+    }
+
+    let accountCheck: unknown
+    try {
+      accountCheck = await accountCheckResponse.json()
+    } catch {
+      setError('We could not check this email right now. Please try again.')
+      setLoading(false)
+      return
+    }
+    if (!isAccountCheck(accountCheck)) {
+      setError('We could not check this email right now. Please try again.')
+      setLoading(false)
+      return
+    }
+    if (accountCheck.exists) {
+      setAccountExists(true)
+      setPassword('')
+      setLoading(false)
+      return
+    }
+
     const supabase = createClient()
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: normalizedEmail,
       password,
       options: {
         emailRedirectTo: authCallbackUrl('/'),
@@ -38,7 +83,19 @@ export function RegisterForm() {
       },
     })
     if (error) {
+      if (error.code === 'user_already_exists' || error.message.toLowerCase().includes('already registered')) {
+        setAccountExists(true)
+        setPassword('')
+        setLoading(false)
+        return
+      }
       setError(friendlyAuthError(error))
+      setLoading(false)
+      return
+    }
+    if (data.user?.identities?.length === 0) {
+      setAccountExists(true)
+      setPassword('')
       setLoading(false)
       return
     }
@@ -47,7 +104,7 @@ export function RegisterForm() {
       window.location.assign('/')
       return
     }
-    setSentTo(email.trim())
+    setSentTo(normalizedEmail)
     setLoading(false)
   }
 
@@ -68,6 +125,36 @@ export function RegisterForm() {
     }
     setResent(true)
     setLoading(false)
+  }
+
+  if (accountExists) {
+    return (
+      <AuthShell title="Account already exists" subtitle={`An account is already registered with ${email.trim()}.`}>
+        <div className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
+          <p>Sign in to continue, reset your password, or use another email address to create an account.</p>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+            <Link href="/auth/login" className="font-medium text-primary hover:underline">
+              Sign in
+            </Link>
+            <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">
+              Forgot password?
+            </Link>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setAccountExists(false)
+              setEmail('')
+              setPassword('')
+              setError(null)
+            }}
+          >
+            Use another email
+          </Button>
+        </div>
+      </AuthShell>
+    )
   }
 
   if (sentTo) {
@@ -92,14 +179,6 @@ export function RegisterForm() {
             {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
             Resend verification email
           </Button>
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
-            <Link href="/auth/login" className="font-medium text-primary hover:underline">
-              Sign in
-            </Link>
-            <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">
-              Forgot password?
-            </Link>
-          </div>
         </div>
       </AuthShell>
     )
@@ -166,4 +245,8 @@ export function RegisterForm() {
       </form>
     </AuthShell>
   )
+}
+
+function isAccountCheck(value: unknown): value is { exists: boolean } {
+  return typeof value === 'object' && value !== null && 'exists' in value && typeof value.exists === 'boolean'
 }
