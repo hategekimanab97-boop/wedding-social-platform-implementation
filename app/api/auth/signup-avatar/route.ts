@@ -3,7 +3,6 @@ import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 
 const AVATAR_BUCKET = 'profile-images'
-const AVATAR_MAX_BYTES = 5 * 1024 * 1024
 const AVATAR_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -213,8 +212,7 @@ export async function PUT(request: NextRequest) {
     !AVATAR_EXTENSIONS[payload.mimeType] ||
     typeof payload.sizeBytes !== 'number' ||
     !Number.isInteger(payload.sizeBytes) ||
-    payload.sizeBytes <= 0 ||
-    payload.sizeBytes > AVATAR_MAX_BYTES
+    payload.sizeBytes <= 0
   ) {
     return NextResponse.json({ error: 'Invalid signup avatar upload.' }, { status: 400 })
   }

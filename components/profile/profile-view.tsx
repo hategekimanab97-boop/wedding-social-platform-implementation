@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { authCallbackUrl, friendlyAuthError } from '@/lib/auth-client'
-import { MAX_AVATAR_BYTES, validateImage } from '@/lib/media'
+import { validateImage } from '@/lib/media'
 import { removeAvatar, uploadAvatar } from '@/lib/profile-actions'
 import { cn } from '@/lib/utils'
 import { usePortal, useProfile } from '@/components/portal/portal-context'
@@ -106,7 +106,7 @@ export function ProfileView() {
             const f = e.target.files?.[0]
             e.target.value = ''
             if (!f) return
-            const err = await validateImage(f, MAX_AVATAR_BYTES)
+            const err = await validateImage(f, null)
             if (err) return toast.error(err)
             setAvatarBusy(true)
             try {

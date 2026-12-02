@@ -7,15 +7,14 @@ import { createClient } from '@/lib/supabase/client'
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 export const MAX_GALLERY_BYTES = 15 * 1024 * 1024
-export const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 export const MAX_VOICE_SECONDS = 300
 const MAX_DIMENSION = 10000
 
 export type Bucket = 'profile-images' | 'guest-stories' | 'private-message-media' | 'voice-notes' | 'wedding-gallery'
 
-export async function validateImage(file: File, maxBytes = MAX_IMAGE_BYTES): Promise<string | null> {
+export async function validateImage(file: File, maxBytes: number | null = MAX_IMAGE_BYTES): Promise<string | null> {
   if (!IMAGE_TYPES.includes(file.type)) return 'Please choose a JPG, PNG, WebP or GIF image.'
-  if (file.size > maxBytes) return `Images must be under ${Math.round(maxBytes / 1024 / 1024)} MB.`
+  if (maxBytes !== null && file.size > maxBytes) return `Images must be under ${Math.round(maxBytes / 1024 / 1024)} MB.`
   try {
     const bitmap = await createImageBitmap(file)
     const ok = bitmap.width > 0 && bitmap.height > 0 && bitmap.width <= MAX_DIMENSION && bitmap.height <= MAX_DIMENSION

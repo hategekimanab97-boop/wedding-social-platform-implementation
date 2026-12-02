@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { MAX_AVATAR_BYTES, validateImage } from '@/lib/media'
+import { validateImage } from '@/lib/media'
 
 export function AvatarPicker({ file, onChange }: { file: File | null; onChange: (f: File | null) => void }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -33,7 +33,7 @@ export function AvatarPicker({ file, onChange }: { file: File | null; onChange: 
       </button>
       <div className="flex flex-col gap-1 text-sm">
         <span className="font-medium">Profile image</span>
-        <span className="text-muted-foreground">Optional · JPG, PNG or WebP up to 5 MB</span>
+        <span className="text-muted-foreground">Optional · JPG, PNG, WebP or GIF · no app size limit</span>
         {file && (
           <button
             type="button"
@@ -54,7 +54,7 @@ export function AvatarPicker({ file, onChange }: { file: File | null; onChange: 
           const f = e.target.files?.[0]
           e.target.value = ''
           if (!f) return
-          const err = await validateImage(f, MAX_AVATAR_BYTES)
+          const err = await validateImage(f, null)
           if (err) return toast.error(err)
           onChange(f)
         }}
