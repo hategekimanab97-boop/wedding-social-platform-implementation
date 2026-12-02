@@ -7,7 +7,8 @@ import { usePortal } from '@/components/portal/portal-context'
 import type { Message, Profile, Role } from '@/lib/types'
 
 export function useMessages(conversationId: string | null | undefined, onIncoming?: (m: Message) => void) {
-  const swr = useSWR(conversationId ? ['messages', conversationId] : null, async () => {
+  const { role, userId } = usePortal()
+  const swr = useSWR(conversationId ? ['messages', conversationId, userId] : null, async () => {
     const { data, error } = await createClient()
       .from('messages')
       .select(
@@ -16,7 +17,7 @@ export function useMessages(conversationId: string | null | undefined, onIncomin
       .eq('conversation_id', conversationId!)
       .order('created_at', { ascending: true })
     if (error) throw error
-    return data as Message[]
+    return (data as Message[]).filter((message) => role === 'GUEST' || message.recipient === 'BOTH' || message.recipient === role)
   })
 
   const { mutate } = swr
@@ -30,7 +31,8 @@ export function useMessages(conversationId: string | null | undefined, onIncomin
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },
         (payload) => {
           mutate()
-          onIncoming?.(payload.new as Message)
+          const message = payload.new as Message
+          if (role === 'GUEST' || message.recipient === 'BOTH' || message.recipient === role) onIncoming?.(message)
         },
       )
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` }, () => mutate())
@@ -39,7 +41,7 @@ export function useMessages(conversationId: string | null | undefined, onIncomin
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [conversationId, mutate, onIncoming])
+  }, [conversationId, mutate, onIncoming, role])
 
   return swr
 }

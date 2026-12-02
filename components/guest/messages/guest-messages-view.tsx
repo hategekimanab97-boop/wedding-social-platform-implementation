@@ -203,7 +203,7 @@ export function GuestMessagesView() {
               : 'Deborah & Captain Justin'}
           </h1>
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Lock className="size-3" aria-hidden="true" /> Private — only the couple can see your messages
+            <Lock className="size-3" aria-hidden="true" /> Private — only your selected recipients can see each message
           </p>
         </div>
       </header>

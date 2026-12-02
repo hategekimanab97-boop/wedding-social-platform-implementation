@@ -106,4 +106,6 @@ Guests can optionally enable browser noise suppression before recording. It is o
 
 Guests can unsend their own text, image, and voice messages at any time. Recipients see a “Message unsent” placeholder, and attached media is removed from private storage. This uses migration `005_guest_message_unsend.sql`.
 
+Migration `007_message_recipient_privacy.sql` enforces each message's BRIDE, GROOM or BOTH audience at the database and storage layers, including existing messages. Couple inbox previews and unread counts are calculated separately for each recipient; shared legacy summaries are cleared. Signed media URLs created before this migration can remain usable until they expire. Run `node --test tests/integration/message-privacy.test.mjs` against a configured Supabase database to validate the rules in a transaction that rolls back.
+
 Existing voice notes keep their original format. A previously saved WebM note that a device cannot decode must be recorded and sent again for normalized playback.

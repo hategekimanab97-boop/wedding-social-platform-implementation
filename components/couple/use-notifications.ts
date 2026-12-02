@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import useSWR from 'swr'
 import { createClient } from '@/lib/supabase/client'
 import { usePortal } from '@/components/portal/portal-context'
+import type { MessageSummary } from './inbox/use-inbox'
 
 export interface NotificationRow {
   id: string
@@ -18,19 +19,33 @@ export interface NotificationRow {
   } | null
 }
 
-/** One row per conversation: the badge counts unread conversations, not messages. Shared by both couple accounts. */
+/** A separate unread summary for the current couple member. */
 export function useNotifications() {
-  const { weddingId } = usePortal()
-  const swr = useSWR(['notifications', weddingId], async () => {
-    const { data, error } = await createClient()
-      .from('notifications')
-      .select(
-        'id, conversation_id, is_read, updated_at, conversation:conversations(guest_id, last_message_preview, last_message_at, guest:profiles(full_name, avatar_path))',
-      )
-      .eq('wedding_id', weddingId)
-      .order('updated_at', { ascending: false })
-    if (error) throw error
-    return data as unknown as NotificationRow[]
+  const { weddingId, userId } = usePortal()
+  const swr = useSWR(['notifications', weddingId, userId], async () => {
+    const supabase = createClient()
+    const [summaries, conversations] = await Promise.all([
+      supabase.rpc('couple_message_summaries', { w: weddingId }),
+      supabase.from('conversations').select('id, guest_id, guest:profiles(full_name, avatar_path)').eq('wedding_id', weddingId),
+    ])
+    if (summaries.error && summaries.error.code !== 'PGRST202') throw summaries.error
+    if (conversations.error) throw conversations.error
+    const byId = new Map((conversations.data ?? []).map((c) => [c.id, c]))
+    return ((summaries.data ?? []) as MessageSummary[]).map((summary): NotificationRow => {
+      const conversation = byId.get(summary.conversation_id)
+      return {
+        id: summary.conversation_id,
+        conversation_id: summary.conversation_id,
+        is_read: !summary.unread,
+        updated_at: summary.last_message_at,
+        conversation: conversation ? {
+          guest_id: conversation.guest_id,
+          guest: conversation.guest as unknown as { full_name: string; avatar_path: string | null } | null,
+          last_message_preview: summary.preview,
+          last_message_at: summary.last_message_at,
+        } : null,
+      }
+    }).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   })
 
   const { mutate } = swr
@@ -40,14 +55,15 @@ export function useNotifications() {
       .channel(`notifications-${weddingId}-${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'notifications', filter: `wedding_id=eq.${weddingId}` },
+        { event: '*', schema: 'public', table: 'messages', filter: `wedding_id=eq.${weddingId}` },
         () => mutate(),
       )
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reads' }, () => mutate())
       .subscribe()
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [weddingId, mutate])
+  }, [weddingId, userId, mutate])
 
   return swr
 }

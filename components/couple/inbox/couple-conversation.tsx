@@ -48,7 +48,8 @@ export function CoupleConversation({ guestId, conversationId: deletedConversatio
 
   const markRead = useCallback(async () => {
     if (!conversationId) return
-    await createClient().rpc('mark_conversation_read', { conv: conversationId })
+    const { error } = await createClient().rpc('mark_conversation_read', { conv: conversationId })
+    if (error) return
     globalMutate((key) => Array.isArray(key) && (key[0] === 'notifications' || key[0] === 'inbox'))
   }, [conversationId, globalMutate])
 
@@ -63,6 +64,10 @@ export function CoupleConversation({ guestId, conversationId: deletedConversatio
   useEffect(() => {
     markRead()
   }, [markRead])
+
+  useEffect(() => {
+    if (messages?.some((m) => !m.deleted_at && !(m.message_reads ?? []).some((read) => read.user_id === userId))) void markRead()
+  }, [messages, userId, markRead])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
