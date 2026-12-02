@@ -20,12 +20,14 @@ export function RegisterForm() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [resent, setResent] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (password.length < 8) return setError('Please choose a password of at least 8 characters.')
     setLoading(true)
     setError(null)
+    setResent(false)
     const supabase = createClient()
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
@@ -49,12 +51,41 @@ export function RegisterForm() {
     setLoading(false)
   }
 
+  async function resendVerification() {
+    if (!sentTo) return
+    setLoading(true)
+    setError(null)
+    setResent(false)
+    const { error } = await createClient().auth.resend({
+      type: 'signup',
+      email: sentTo,
+      options: { emailRedirectTo: authCallbackUrl('/') },
+    })
+    if (error) {
+      setError(friendlyAuthError(error))
+      setLoading(false)
+      return
+    }
+    setResent(true)
+    setLoading(false)
+  }
+
   if (sentTo) {
     return (
       <AuthShell title="Check your email" subtitle={`We sent a verification link to ${sentTo}.`}>
         <div className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
           <MailCheck className="size-10 text-primary" aria-hidden="true" />
           <p>Open the link to verify your account. You can add a profile photo from your profile once you&apos;re in.</p>
+          <FormError message={error} />
+          {resent && (
+            <p role="status">
+              If your account still needs verification, another email is on its way.
+            </p>
+          )}
+          <Button type="button" variant="outline" disabled={loading} onClick={resendVerification}>
+            {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Resend verification email
+          </Button>
           <Link href="/auth/login" className="font-medium text-primary hover:underline">
             Back to sign in
           </Link>

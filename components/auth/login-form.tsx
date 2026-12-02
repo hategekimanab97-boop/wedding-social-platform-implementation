@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { friendlyAuthError, safeNext } from '@/lib/auth-client'
+import { authCallbackUrl, friendlyAuthError, safeNext } from '@/lib/auth-client'
 import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,20 +16,47 @@ export function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [resendMessage, setResendMessage] = useState<string | null>(null)
+  const [needsVerification, setNeedsVerification] = useState(false)
+  const [resending, setResending] = useState(false)
   const [loading, setLoading] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
     setError(null)
-    const { error } = await createClient().auth.signInWithPassword({ email: email.trim(), password })
-    if (error) {
-      setError(friendlyAuthError(error))
+    setResendMessage(null)
+    setNeedsVerification(false)
+    const { error: signInError } = await createClient().auth.signInWithPassword({ email: email.trim(), password })
+    if (signInError) {
+      setError(friendlyAuthError(signInError))
+      setNeedsVerification(
+        signInError.code === 'email_not_confirmed' || signInError.message.toLowerCase().includes('not confirmed'),
+      )
       setLoading(false)
       return
     }
     // Full navigation so the server resolves the verified role and portal.
     window.location.assign(safeNext(params.get('next')))
+  }
+
+  async function resendVerification() {
+    setResending(true)
+    setError(null)
+    setResendMessage(null)
+    const { error } = await createClient().auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: authCallbackUrl('/') },
+    })
+    if (error) {
+      setError(friendlyAuthError(error))
+      setResending(false)
+      return
+    }
+    setNeedsVerification(false)
+    setResendMessage('If this account still needs verification, another email is on its way.')
+    setResending(false)
   }
 
   return (
@@ -74,6 +101,13 @@ export function LoginForm() {
           />
         </div>
         <FormError message={error ?? (params.get('error') ? 'Your link is invalid or has expired.' : null)} />
+        {resendMessage && <p role="status" className="text-sm text-muted-foreground">{resendMessage}</p>}
+        {needsVerification && (
+          <Button type="button" variant="outline" className="h-10" disabled={resending} onClick={resendVerification}>
+            {resending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Resend verification email
+          </Button>
+        )}
         <Button type="submit" size="lg" className="h-10" disabled={loading}>
           {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
           Sign in
