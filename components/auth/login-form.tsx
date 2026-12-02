@@ -10,6 +10,7 @@ import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 
 export function LoginForm() {
   const params = useSearchParams()
@@ -20,6 +21,7 @@ export function LoginForm() {
   const [needsVerification, setNeedsVerification] = useState(false)
   const [resending, setResending] = useState(false)
   const [loading, setLoading] = useState(false)
+  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('signup-email-resend')
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -41,22 +43,33 @@ export function LoginForm() {
   }
 
   async function resendVerification() {
+    if (!cooldownReady || secondsRemaining > 0) return
     setResending(true)
     setError(null)
     setResendMessage(null)
-    const { error } = await createClient().auth.resend({
-      type: 'signup',
-      email: email.trim(),
-      options: { emailRedirectTo: authCallbackUrl('/') },
-    })
-    if (error) {
-      setError(friendlyAuthError(error))
+    try {
+      const { error } = await createClient().auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: authCallbackUrl('/') },
+      })
+      if (error) {
+        if (error.status === 429) startCooldown()
+        setError(friendlyAuthError(error))
+        return
+      }
+      setNeedsVerification(false)
+      setResendMessage('If this account still needs verification, another email is on its way.')
+      startCooldown()
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? friendlyAuthError(requestError)
+          : 'We could not resend the verification email. Please try again.',
+      )
+    } finally {
       setResending(false)
-      return
     }
-    setNeedsVerification(false)
-    setResendMessage('If this account still needs verification, another email is on its way.')
-    setResending(false)
   }
 
   return (
@@ -103,9 +116,17 @@ export function LoginForm() {
         <FormError message={error ?? (params.get('error') ? 'Your link is invalid or has expired.' : null)} />
         {resendMessage && <p role="status" className="text-sm text-muted-foreground">{resendMessage}</p>}
         {needsVerification && (
-          <Button type="button" variant="outline" className="h-10" disabled={resending} onClick={resendVerification}>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10"
+            disabled={resending || !cooldownReady || secondsRemaining > 0}
+            onClick={resendVerification}
+          >
             {resending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            Resend verification email
+            {secondsRemaining > 0
+              ? `Resend verification email in ${formatCooldown(secondsRemaining)}`
+              : 'Resend verification email'}
           </Button>
         )}
         <Button type="submit" size="lg" className="h-10" disabled={loading}>

@@ -11,6 +11,7 @@ import { AvatarPicker } from '@/components/auth/avatar-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 
 export function RegisterForm() {
   const [fullName, setFullName] = useState('')
@@ -22,9 +23,11 @@ export function RegisterForm() {
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
   const [accountExists, setAccountExists] = useState(false)
+  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('signup-email-resend')
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!cooldownReady || secondsRemaining > 0) return
     if (password.length < 8) return setError('Please choose a password of at least 8 characters.')
     setLoading(true)
     setError(null)
@@ -74,15 +77,29 @@ export function RegisterForm() {
     }
 
     const supabase = createClient()
-    const { data, error } = await supabase.auth.signUp({
-      email: normalizedEmail,
-      password,
-      options: {
-        emailRedirectTo: authCallbackUrl('/'),
-        data: { full_name: fullName.trim() },
-      },
-    })
+    let signupResult: Awaited<ReturnType<typeof supabase.auth.signUp>>
+    try {
+      signupResult = await supabase.auth.signUp({
+        email: normalizedEmail,
+        password,
+        options: {
+          emailRedirectTo: authCallbackUrl('/'),
+          data: { full_name: fullName.trim() },
+        },
+      })
+    } catch (signupError) {
+      setError(
+        signupError instanceof Error
+          ? friendlyAuthError(signupError)
+          : 'We could not create your account right now. Please try again.',
+      )
+      setLoading(false)
+      return
+    }
+
+    const { data, error } = signupResult
     if (error) {
+      if (error.status === 429) startCooldown()
       if (error.code === 'user_already_exists' || error.message.toLowerCase().includes('already registered')) {
         setAccountExists(true)
         setPassword('')
@@ -105,26 +122,37 @@ export function RegisterForm() {
       return
     }
     setSentTo(normalizedEmail)
+    startCooldown()
     setLoading(false)
   }
 
   async function resendVerification() {
-    if (!sentTo) return
+    if (!sentTo || !cooldownReady || secondsRemaining > 0) return
     setLoading(true)
     setError(null)
     setResent(false)
-    const { error } = await createClient().auth.resend({
-      type: 'signup',
-      email: sentTo,
-      options: { emailRedirectTo: authCallbackUrl('/') },
-    })
-    if (error) {
-      setError(friendlyAuthError(error))
+    try {
+      const { error } = await createClient().auth.resend({
+        type: 'signup',
+        email: sentTo,
+        options: { emailRedirectTo: authCallbackUrl('/') },
+      })
+      if (error) {
+        if (error.status === 429) startCooldown()
+        setError(friendlyAuthError(error))
+        return
+      }
+      setResent(true)
+      startCooldown()
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? friendlyAuthError(requestError)
+          : 'We could not resend the verification email. Please try again.',
+      )
+    } finally {
       setLoading(false)
-      return
     }
-    setResent(true)
-    setLoading(false)
   }
 
   if (accountExists) {
@@ -172,12 +200,24 @@ export function RegisterForm() {
           <FormError message={error} />
           {resent && (
             <p role="status">
-              If your account still needs verification, another email will be sent.
+              If your account still needs verification, another email has been requested.
             </p>
           )}
-          <Button type="button" variant="outline" disabled={loading} onClick={resendVerification}>
+          {secondsRemaining > 0 && (
+            <p className="text-xs" role="status">
+              You can request another email in {formatCooldown(secondsRemaining)}.
+            </p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading || !cooldownReady || secondsRemaining > 0}
+            onClick={resendVerification}
+          >
             {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
-            Resend verification email
+            {secondsRemaining > 0
+              ? `Resend verification email in ${formatCooldown(secondsRemaining)}`
+              : 'Resend verification email'}
           </Button>
         </div>
       </AuthShell>
@@ -238,9 +278,14 @@ export function RegisterForm() {
           />
         </div>
         <FormError message={error} />
-        <Button type="submit" size="lg" className="h-10" disabled={loading}>
+        <Button
+          type="submit"
+          size="lg"
+          className="h-10"
+          disabled={loading || !cooldownReady || secondsRemaining > 0}
+        >
           {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
-          Create account
+          {secondsRemaining > 0 ? `Try again in ${formatCooldown(secondsRemaining)}` : 'Create account'}
         </Button>
       </form>
     </AuthShell>
