@@ -17,7 +17,7 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [resent, setResent] = useState(false)
-  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('password-reset-email-resend')
+  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown(`password-reset-email-resend:${email.trim().toLowerCase()}`)
 
   async function sendResetLink(isResend = false) {
     if (!cooldownReady || secondsRemaining > 0) return

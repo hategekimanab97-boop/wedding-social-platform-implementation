@@ -22,11 +22,21 @@ export function RegisterForm() {
   const [loading, setLoading] = useState(false)
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
-  const [accountExists, setAccountExists] = useState(false)
-  const [accountNeedsVerification, setAccountNeedsVerification] = useState(false)
   const [avatarUploadWarning, setAvatarUploadWarning] = useState<string | null>(null)
   const [avatarUploadFailed, setAvatarUploadFailed] = useState(false)
-  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('signup-email-resend')
+  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown(`signup-email-resend:${email.trim().toLowerCase()}`)
+
+  async function showEmailInstructions(target: string) {
+    setSentTo(target)
+    setPassword('')
+    try {
+      await createClient().auth.resend({ type: 'signup', email: target, options: { emailRedirectTo: authCallbackUrl('/') } })
+    } catch {
+      // The generic screen still offers resend, sign-in and password recovery.
+    }
+    startCooldown()
+    setLoading(false)
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -36,50 +46,6 @@ export function RegisterForm() {
     setError(null)
     setResent(false)
     const normalizedEmail = email.trim().toLowerCase()
-    let accountCheckResponse: Response
-    try {
-      accountCheckResponse = await fetch('/api/auth/check-account', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: normalizedEmail }),
-      })
-    } catch {
-      setError('We could not check this email right now. Please try again.')
-      setLoading(false)
-      return
-    }
-
-    if (!accountCheckResponse.ok) {
-      setError(
-        accountCheckResponse.status === 429
-          ? 'Too many attempts. Please wait and try again.'
-          : 'We could not check this email right now. Please try again.',
-      )
-      setLoading(false)
-      return
-    }
-
-    let accountCheck: unknown
-    try {
-      accountCheck = await accountCheckResponse.json()
-    } catch {
-      setError('We could not check this email right now. Please try again.')
-      setLoading(false)
-      return
-    }
-    if (!isAccountCheck(accountCheck)) {
-      setError('We could not check this email right now. Please try again.')
-      setLoading(false)
-      return
-    }
-    if (accountCheck.exists) {
-      setAccountExists(true)
-      setAccountNeedsVerification(!accountCheck.emailConfirmed)
-      setPassword('')
-      setLoading(false)
-      return
-    }
-
     const supabase = createClient()
     const signupAvatarToken = avatar ? `${crypto.randomUUID()}${crypto.randomUUID()}` : null
     let signupResult: Awaited<ReturnType<typeof supabase.auth.signUp>>
@@ -114,10 +80,7 @@ export function RegisterForm() {
     if (error) {
       if (error.status === 429) startCooldown()
       if (error.code === 'user_already_exists' || error.message.toLowerCase().includes('already registered')) {
-        setAccountExists(true)
-        setAccountNeedsVerification(true)
-        setPassword('')
-        setLoading(false)
+        await showEmailInstructions(normalizedEmail)
         return
       }
       setError(friendlyAuthError(error))
@@ -125,10 +88,7 @@ export function RegisterForm() {
       return
     }
     if (data.user?.identities?.length === 0) {
-      setAccountExists(true)
-      setAccountNeedsVerification(true)
-      setPassword('')
-      setLoading(false)
+      await showEmailInstructions(normalizedEmail)
       return
     }
     let avatarUploadFailedDuringSignup = false
@@ -195,66 +155,6 @@ export function RegisterForm() {
     }
   }
 
-  if (accountExists) {
-    return (
-      <AuthShell title="Account already exists" subtitle={`An account is already registered with ${email.trim()}.`}>
-        <div className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
-          {accountNeedsVerification ? (
-            <>
-              <p>If this account still needs verification, request another confirmation email.</p>
-              <FormError message={error} />
-              {resent && (
-                <p role="status">If this account still needs verification, another email has been requested.</p>
-              )}
-              {secondsRemaining > 0 && (
-                <p className="text-xs" role="status">
-                  You can request another email in {formatCooldown(secondsRemaining)}.
-                </p>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={loading || !cooldownReady || secondsRemaining > 0}
-                onClick={resendVerification}
-              >
-                {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {secondsRemaining > 0
-                  ? `Resend verification email in ${formatCooldown(secondsRemaining)}`
-                  : 'Resend verification email'}
-              </Button>
-            </>
-          ) : (
-            <>
-              <p>Sign in to continue or reset your password.</p>
-              <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
-                <Link href="/auth/login" className="font-medium text-primary hover:underline">
-                  Sign in
-                </Link>
-                <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">
-                  Forgot password?
-                </Link>
-              </div>
-            </>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setAccountExists(false)
-              setAccountNeedsVerification(false)
-              setEmail('')
-              setPassword('')
-              setError(null)
-              setResent(false)
-            }}
-          >
-            Use another email
-          </Button>
-        </div>
-      </AuthShell>
-    )
-  }
-
   if (avatarUploadFailed) {
     return (
       <AuthShell title="Your account is ready" subtitle="The selected photo could not be saved. You can upload it from your profile.">
@@ -304,6 +204,10 @@ export function RegisterForm() {
               ? `Resend verification email in ${formatCooldown(secondsRemaining)}`
               : 'Resend verification email'}
           </Button>
+          <div className="flex gap-4">
+            <Link href="/auth/login" className="font-medium text-primary hover:underline">Sign in</Link>
+            <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">Forgot password?</Link>
+          </div>
         </div>
       </AuthShell>
     )
@@ -374,16 +278,5 @@ export function RegisterForm() {
         </Button>
       </form>
     </AuthShell>
-  )
-}
-
-function isAccountCheck(value: unknown): value is { exists: boolean; emailConfirmed: boolean } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'exists' in value &&
-    typeof value.exists === 'boolean' &&
-    'emailConfirmed' in value &&
-    typeof value.emailConfirmed === 'boolean'
   )
 }

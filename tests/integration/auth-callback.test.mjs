@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { after, before, test } from 'node:test'
+
+let authServer
+let app
+let base
+let verifyRequests = 0
+
+before(async () => {
+  authServer = createServer(async (req, res) => {
+    if (req.url?.startsWith('/auth/v1/verify')) {
+      verifyRequests++
+      let body = ''
+      for await (const chunk of req) body += chunk
+      const { token_hash } = JSON.parse(body)
+      res.setHeader('content-type', 'application/json')
+      if (token_hash === 'partial') return res.end(JSON.stringify({ msg: 'confirm the other email', code: '200' }))
+      if (token_hash === 'invalid') {
+        res.statusCode = 403
+        return res.end(JSON.stringify({ code: 'otp_expired', msg: 'expired' }))
+      }
+      return res.end(JSON.stringify({
+        access_token: 'test.access.token', refresh_token: 'refresh-token', token_type: 'bearer',
+        expires_in: 3600, user: { id: 'user-id', aud: 'authenticated', email: 'test@example.com' },
+      }))
+    }
+    res.statusCode = 404
+    res.end()
+  })
+  authServer.listen(0, '127.0.0.1')
+  await once(authServer, 'listening')
+  const authPort = authServer.address().port
+  const reservation = createServer().listen(0, '127.0.0.1')
+  await once(reservation, 'listening')
+  const port = reservation.address().port
+  await new Promise((resolve) => reservation.close(resolve))
+  base = `http://127.0.0.1:${port}`
+  app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${authPort}`, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-key', AUTH_RECOVERY_SECRET: 'test-secret' },
+    stdio: 'inherit',
+  })
+  for (let i = 0; i < 100; i++) {
+    try { await fetch(`${base}/auth/confirm`); return } catch { await new Promise((resolve) => setTimeout(resolve, 100)) }
+  }
+  throw new Error('Next.js did not start')
+})
+
+after(async () => {
+  app?.kill()
+  if (authServer) await new Promise((resolve) => authServer.close(resolve))
+})
+
+async function submit(type, token, next = '/') {
+  return fetch(`${base}/auth/callback`, {
+    method: 'POST', redirect: 'manual', headers: { origin: base },
+    body: new URLSearchParams({ type, token_hash: token, next }),
+  })
+}
+
+test('opening a link does not consume its one-time token', async () => {
+  const before = verifyRequests
+  const response = await fetch(`${base}/auth/callback?token_hash=example&type=signup`, { redirect: 'manual' })
+  assert.equal(response.status, 307)
+  assert.match(response.headers.get('location'), /\/auth\/confirm\?/)
+  assert.equal(verifyRequests, before)
+  const page = await fetch(response.headers.get('location'))
+  assert.match(await page.text(), /Confirm your request/)
+  assert.equal(verifyRequests, before)
+})
+
+test('email change distinguishes first and final confirmations', async () => {
+  const partial = await submit('email_change', 'partial')
+  assert.equal(partial.status, 303, await partial.clone().text())
+  assert.match(partial.headers.get('location'), /status=pending/)
+  const complete = await submit('email_change', 'complete')
+  assert.match(complete.headers.get('location'), /status=complete/)
+})
+
+test('recovery requires verified token and rejects invalid or cross-origin requests', async () => {
+  const recovery = await submit('recovery', 'valid')
+  assert.equal(recovery.status, 303, await recovery.clone().text())
+  assert.match(recovery.headers.get('location'), /\/auth\/reset-password$/)
+  assert.match(recovery.headers.get('set-cookie'), /recovery-user=.*HttpOnly/)
+  assert.match((await submit('signup', 'invalid')).headers.get('location'), /reason=link/)
+  const rejected = await fetch(`${base}/auth/callback`, { method: 'POST', headers: { origin: 'https://other.example' } })
+  assert.equal(rejected.status, 403)
+})

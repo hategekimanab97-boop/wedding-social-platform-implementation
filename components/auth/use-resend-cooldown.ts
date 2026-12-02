@@ -10,6 +10,9 @@ export function useResendCooldown(storageKey: string) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
+    cooldownEndsAt.current = null
+    setSecondsRemaining(0)
+    setReady(false)
     try {
       const savedDeadline = Number(window.localStorage.getItem(storageKey))
       if (Number.isFinite(savedDeadline) && savedDeadline > Date.now()) {

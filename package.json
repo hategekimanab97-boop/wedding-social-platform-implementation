@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "test": "node --conditions=react-server --experimental-strip-types --test tests/*.test.mjs",
+    "test:integration": "node --test tests/integration/*.test.mjs",
     "start": "next start",
     "db:migrate": "node scripts/migrate.mjs",
     "db:create-couple-invitations": "node scripts/create-couple-invitations.mjs",

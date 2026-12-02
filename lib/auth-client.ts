@@ -1,6 +1,7 @@
 'use client'
 
 import type { AuthError } from '@supabase/supabase-js'
+import { safeAuthRedirect } from '@/lib/auth-redirect'
 
 export function authCallbackUrl(next: string) {
   const devRedirect =
@@ -11,7 +12,7 @@ export function authCallbackUrl(next: string) {
 }
 
 export function safeNext(next: string | null) {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  return safeAuthRedirect(next)
 }
 
 /** Keeps credential failures generic but surfaces actionable states. */
@@ -33,5 +34,6 @@ export function friendlyAuthError(error: AuthError | Error): string {
     return 'We could not send a verification email to this address yet. Please contact the couple for help.'
   if (code === 'email_address_invalid') return 'Please use a valid email address.'
   if (code === 'same_password') return 'Your new password must be different from the current one.'
+  if (code === 'email_exists') return 'That email address is already associated with an account.'
   return 'Something went wrong. Please try again.'
 }

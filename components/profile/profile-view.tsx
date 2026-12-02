@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { usePortal, useProfile } from '@/components/portal/portal-context'
 import { PageHeader } from '@/components/portal/app-shell'
 import { SignOutButton } from '@/components/auth/sign-out-button'
+import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 import { UserAvatar } from '@/components/user-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -123,7 +124,7 @@ export function ProfileView() {
       </div>
 
       <PersonalInfo name={profile?.full_name ?? ''} onSaved={() => mutate()} />
-      <EmailSection email={authUser?.email ?? ''} pending={authUser?.new_email ?? null} onChanged={() => mutateUser()} />
+      <EmailSection email={authUser?.email ?? ''} pending={authUser?.new_email ?? null} onChanged={async () => { await mutateUser() }} />
       <PasswordSection email={authUser?.email ?? ''} />
       <Section icon={ShieldCheck} title="Security">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -304,9 +305,31 @@ function PersonalInfo({ name, onSaved }: { name: string; onSaved: () => void }) 
   )
 }
 
-function EmailSection({ email, pending, onChanged }: { email: string; pending: string | null; onChanged: () => void }) {
+function EmailSection({ email, pending, onChanged }: { email: string; pending: string | null; onChanged: () => Promise<void> }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const { secondsRemaining, startCooldown, ready } = useResendCooldown(`email-change-resend:${email.toLowerCase()}`)
+
+  async function resend() {
+    if (!email || !ready || secondsRemaining > 0) return
+    setBusy(true)
+    try {
+      const { error } = await createClient().auth.resend({
+        type: 'email_change', email, options: { emailRedirectTo: authCallbackUrl('/auth/email-change?status=complete') },
+      })
+      if (error) {
+        if (error.status === 429) startCooldown()
+        return toast.error(friendlyAuthError(error))
+      }
+      startCooldown()
+      toast.success('If the change is still pending, confirmation emails have been requested.')
+      await onChanged()
+    } catch {
+      toast.error('Could not request confirmation emails. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <Section icon={Mail} title="Email">
       <p className="text-sm text-muted-foreground">
@@ -318,27 +341,47 @@ function EmailSection({ email, pending, onChanged }: { email: string; pending: s
           </>
         )}
       </p>
+      {pending && (
+        <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+          <p>Check the new inbox and, if requested, your current inbox. Your current email remains active until the required confirmations are complete.</p>
+          <p>If you no longer have access to your current inbox, contact the couple for help.</p>
+          <Button type="button" variant="outline" disabled={busy || !ready || secondsRemaining > 0} onClick={() => void resend()}>
+            {secondsRemaining > 0 ? `Request emails again in ${formatCooldown(secondsRemaining)}` : 'Resend confirmation emails'}
+          </Button>
+        </div>
+      )}
       <form
         className="flex flex-col gap-3 sm:flex-row sm:items-end"
         onSubmit={async (e) => {
           e.preventDefault()
+          const nextEmail = value.trim().toLowerCase()
+          if (nextEmail === email.toLowerCase()) return toast.error('Enter a different email address.')
           setBusy(true)
-          const { error } = await createClient().auth.updateUser(
-            { email: value.trim() },
-            { emailRedirectTo: authCallbackUrl('/') },
-          )
-          setBusy(false)
-          if (error) return toast.error(friendlyAuthError(error))
-          setValue('')
-          onChanged()
-          toast.success('Check both inboxes to confirm the change.')
+          try {
+            const { error } = await createClient().auth.updateUser(
+              { email: nextEmail },
+              { emailRedirectTo: authCallbackUrl('/auth/email-change?status=complete') },
+            )
+            if (error) {
+              if (error.status === 429) startCooldown()
+              return toast.error(friendlyAuthError(error))
+            }
+            setValue('')
+            startCooldown()
+            await onChanged()
+            toast.success('Check your new inbox and, if requested, your current inbox to confirm the change.')
+          } catch {
+            toast.error('Could not request the email change. Please try again.')
+          } finally {
+            setBusy(false)
+          }
         }}
       >
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="new_email">New email</Label>
           <Input id="new_email" type="email" required value={value} onChange={(e) => setValue(e.target.value)} />
         </div>
-        <Button type="submit" variant="outline" disabled={busy || !value}>
+        <Button type="submit" variant="outline" disabled={busy || !email || !value || !ready || secondsRemaining > 0}>
           {busy && <Loader2 className="animate-spin" aria-hidden="true" />} Change email
         </Button>
       </form>

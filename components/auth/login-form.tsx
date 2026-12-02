@@ -21,7 +21,7 @@ export function LoginForm() {
   const [needsVerification, setNeedsVerification] = useState(false)
   const [resending, setResending] = useState(false)
   const [loading, setLoading] = useState(false)
-  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown('signup-email-resend')
+  const { secondsRemaining, startCooldown, ready: cooldownReady } = useResendCooldown(`signup-email-resend:${email.trim().toLowerCase()}`)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -29,7 +29,14 @@ export function LoginForm() {
     setError(null)
     setResendMessage(null)
     setNeedsVerification(false)
-    const { error: signInError } = await createClient().auth.signInWithPassword({ email: email.trim(), password })
+    let signInError
+    try {
+      ;({ error: signInError } = await createClient().auth.signInWithPassword({ email: email.trim(), password }))
+    } catch {
+      setError('Could not reach the sign-in service. Please try again.')
+      setLoading(false)
+      return
+    }
     if (signInError) {
       setError(friendlyAuthError(signInError))
       setNeedsVerification(
@@ -58,7 +65,6 @@ export function LoginForm() {
         setError(friendlyAuthError(error))
         return
       }
-      setNeedsVerification(false)
       setResendMessage('If this account still needs verification, another email is on its way.')
       startCooldown()
     } catch (requestError) {

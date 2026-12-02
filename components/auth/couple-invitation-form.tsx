@@ -13,6 +13,7 @@ import { AvatarPicker } from '@/components/auth/avatar-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 
 export function CoupleInvitationForm() {
   const params = useSearchParams()
@@ -27,24 +28,35 @@ export function CoupleInvitationForm() {
   const [avatar, setAvatar] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [sent, setSent] = useState(false)
+  const [sentEmail, setSentEmail] = useState<string | null>(null)
+  const [resent, setResent] = useState(false)
+  const { secondsRemaining, startCooldown, ready } = useResendCooldown(`signup-email-resend:${(sentEmail ?? invite?.email ?? '').trim().toLowerCase()}`)
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!invite) return
+    if (!invite || !ready || secondsRemaining > 0) return
     if (password.length < 8) return setError('Use at least 8 characters.')
     setLoading(true)
     setError(null)
     const supabase = createClient()
-    const { data, error } = await supabase.auth.signUp({
-      email: invite.email,
-      password,
-      options: {
-        emailRedirectTo: authCallbackUrl('/couple/guests'),
-        data: { full_name: fullName.trim(), invite_token: token },
-      },
-    })
+    let result: Awaited<ReturnType<typeof supabase.auth.signUp>>
+    try {
+      result = await supabase.auth.signUp({
+        email: invite.email,
+        password,
+        options: {
+          emailRedirectTo: authCallbackUrl('/couple/guests'),
+          data: { full_name: fullName.trim(), invite_token: token },
+        },
+      })
+    } catch {
+      setError('Could not create the account. Please try again.')
+      setLoading(false)
+      return
+    }
+    const { data, error } = result
     if (error) {
+      if (error.status === 429) startCooldown()
       setError(
         error.message.toLowerCase().includes('database error')
           ? 'This invitation is invalid or has already been used.'
@@ -58,8 +70,49 @@ export function CoupleInvitationForm() {
       window.location.assign('/couple/guests')
       return
     }
-    setSent(true)
+    setSentEmail(invite.email)
+    startCooldown()
     setLoading(false)
+  }
+
+  async function resendVerification() {
+    if (!sentEmail || !ready || secondsRemaining > 0) return
+    setLoading(true)
+    setError(null)
+    try {
+      const { error } = await createClient().auth.resend({
+        type: 'signup', email: sentEmail,
+        options: { emailRedirectTo: authCallbackUrl('/couple/guests') },
+      })
+      if (error) {
+        if (error.status === 429) startCooldown()
+        setError(friendlyAuthError(error))
+        return
+      }
+      setResent(true)
+      startCooldown()
+    } catch {
+      setError('Could not resend the verification email. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (sentEmail) {
+    return (
+      <AuthShell title="Verify your email" subtitle={`If confirmation is needed, a link has been requested for ${sentEmail}.`}>
+        <div className="flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
+          <MailCheck className="size-10 text-primary" aria-hidden="true" />
+          <p>Open it to activate your management account. Add your profile photo once signed in.</p>
+          <FormError message={error} />
+          {resent && <p role="status">If verification is still needed, another email has been requested.</p>}
+          <Button type="button" variant="outline" disabled={loading || !ready || secondsRemaining > 0} onClick={() => void resendVerification()}>
+            {secondsRemaining > 0 ? `Resend verification in ${formatCooldown(secondsRemaining)}` : 'Resend verification email'}
+          </Button>
+          <Link href="/auth/login" className="font-medium text-primary hover:underline">Sign in or request another email</Link>
+        </div>
+      </AuthShell>
+    )
   }
 
   if (isLoading) {
@@ -76,23 +129,9 @@ export function CoupleInvitationForm() {
     return (
       <AuthShell title="Invitation unavailable">
         <p className="text-center text-sm text-muted-foreground">
-          This couple invitation is invalid, expired or already used. Couple accounts can only be created with a valid
-          invitation.{' '}
-          <Link href="/auth/login" className="font-medium text-primary hover:underline">
-            Sign in
-          </Link>
+          This couple invitation is invalid, expired or already used. If you already created your account,{' '}
+          <Link href="/auth/login" className="font-medium text-primary hover:underline">sign in</Link> to request another verification email.
         </p>
-      </AuthShell>
-    )
-  }
-
-  if (sent) {
-    return (
-      <AuthShell title="Verify your email" subtitle={`We sent a confirmation link to ${invite.email}.`}>
-        <div className="flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
-          <MailCheck className="size-10 text-primary" aria-hidden="true" />
-          <p>Open it to activate your management account. Add your profile photo once signed in.</p>
-        </div>
       </AuthShell>
     )
   }
@@ -133,7 +172,7 @@ export function CoupleInvitationForm() {
           />
         </div>
         <FormError message={error} />
-        <Button type="submit" size="lg" className="h-10" disabled={loading}>
+        <Button type="submit" size="lg" className="h-10" disabled={loading || !ready || secondsRemaining > 0}>
           {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
           Create {roleLabel.toLowerCase()} account
         </Button>
