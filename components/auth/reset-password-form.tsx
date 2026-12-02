@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { friendlyAuthError } from '@/lib/auth-client'
 import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 
 export function ResetPasswordForm({ hasRecovery }: { hasRecovery: boolean }) {
@@ -56,9 +56,8 @@ export function ResetPasswordForm({ hasRecovery }: { hasRecovery: boolean }) {
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="password">New password</Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="new-password"
               minLength={8}
               required
@@ -68,9 +67,8 @@ export function ResetPasswordForm({ hasRecovery }: { hasRecovery: boolean }) {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="confirm">Confirm password</Label>
-            <Input
+            <PasswordInput
               id="confirm"
-              type="password"
               autoComplete="new-password"
               minLength={8}
               required

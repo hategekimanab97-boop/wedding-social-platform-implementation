@@ -19,6 +19,7 @@ import { UserAvatar } from '@/components/user-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import type { Role } from '@/lib/types'
 import {
@@ -241,9 +242,8 @@ function DeleteAccountSection({ role }: { role: Role }) {
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-2">
               <Label htmlFor="delete-account-password">Current password</Label>
-              <Input
+              <PasswordInput
                 id="delete-account-password"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -447,11 +447,11 @@ function PasswordSection({ email }: { email: string }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="current_pw">Current password</Label>
-            <Input id="current_pw" type="password" autoComplete="current-password" required value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+            <PasswordInput id="current_pw" autoComplete="current-password" required value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="new_pw">New password</Label>
-            <Input id="new_pw" type="password" autoComplete="new-password" minLength={8} required value={next} onChange={(e) => setNext(e.target.value)} />
+            <PasswordInput id="new_pw" autoComplete="new-password" minLength={8} required value={next} onChange={(e) => setNext(e.target.value)} />
           </div>
         </div>
         <Button type="submit" variant="outline" className="self-start" disabled={busy}>

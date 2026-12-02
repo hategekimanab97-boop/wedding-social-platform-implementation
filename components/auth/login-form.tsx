@@ -9,6 +9,7 @@ import { authCallbackUrl, friendlyAuthError, safeNext } from '@/lib/auth-client'
 import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 
@@ -110,9 +111,8 @@ export function LoginForm() {
               Forgot password?
             </Link>
           </div>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="current-password"
             required
             value={password}

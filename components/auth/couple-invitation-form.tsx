@@ -12,6 +12,7 @@ import { AuthShell, FormError } from '@/components/auth/auth-shell'
 import { AvatarPicker } from '@/components/auth/avatar-picker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { Label } from '@/components/ui/label'
 import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-cooldown'
 
@@ -161,9 +162,8 @@ export function CoupleInvitationForm() {
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="password">Password</Label>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="new-password"
             minLength={8}
             required
