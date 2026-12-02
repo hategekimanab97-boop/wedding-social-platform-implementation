@@ -72,23 +72,34 @@ export function RegisterForm() {
 
   if (sentTo) {
     return (
-      <AuthShell title="Check your email" subtitle={`We sent a verification link to ${sentTo}.`}>
+      <AuthShell
+        title="Check your email"
+        subtitle={`If this address can be used to create or verify an account, we'll send a confirmation link to ${sentTo}.`}
+      >
         <div className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
           <MailCheck className="size-10 text-primary" aria-hidden="true" />
-          <p>Open the link to verify your account. You can add a profile photo from your profile once you&apos;re in.</p>
+          <p>
+            If you receive a link, open it to verify your account. You can add a profile photo from your profile once
+            you&apos;re in.
+          </p>
           <FormError message={error} />
           {resent && (
             <p role="status">
-              If your account still needs verification, another email is on its way.
+              If your account still needs verification, another email will be sent.
             </p>
           )}
           <Button type="button" variant="outline" disabled={loading} onClick={resendVerification}>
             {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
             Resend verification email
           </Button>
-          <Link href="/auth/login" className="font-medium text-primary hover:underline">
-            Back to sign in
-          </Link>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+            <Link href="/auth/login" className="font-medium text-primary hover:underline">
+              Sign in
+            </Link>
+            <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">
+              Forgot password?
+            </Link>
+          </div>
         </div>
       </AuthShell>
     )
@@ -103,6 +114,10 @@ export function RegisterForm() {
           Already have an account?{' '}
           <Link href="/auth/login" className="font-medium text-primary underline-offset-4 hover:underline">
             Sign in
+          </Link>
+          {' · '}
+          <Link href="/auth/forgot-password" className="font-medium text-primary underline-offset-4 hover:underline">
+            Forgot password?
           </Link>
         </>
       }

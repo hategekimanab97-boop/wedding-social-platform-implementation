@@ -28,7 +28,7 @@ export function friendlyAuthError(error: AuthError | Error): string {
     return 'Too many attempts. Please wait a moment and try again.'
   if (code === 'invalid_credentials' || msg.includes('invalid login')) return 'Invalid email or password.'
   if (code === 'user_already_exists' || msg.includes('already registered'))
-    return 'We could not create the account. Try signing in or resetting your password.'
+    return 'We could not complete this request. If you already have an account, sign in or reset your password.'
   if (code === 'email_address_not_authorized' || msg.includes('email address not authorized'))
     return 'We could not send a verification email to this address yet. Please contact the couple for help.'
   if (code === 'email_address_invalid') return 'Please use a valid email address.'
