@@ -134,6 +134,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Account check is temporarily unavailable.' }, { status: 502 })
   }
 
-  const exists = result.users.some((user) => userHasEmail(user, email))
-  return NextResponse.json({ exists }, { headers: { 'Cache-Control': 'private, no-store' } })
+  const user = result.users.find((candidate) => userHasEmail(candidate, email))
+  const emailConfirmed =
+    isRecord(user) && typeof user.email_confirmed_at === 'string' && user.email_confirmed_at.length > 0
+  return NextResponse.json(
+    { exists: Boolean(user), emailConfirmed },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  )
 }
