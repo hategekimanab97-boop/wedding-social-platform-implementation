@@ -3,7 +3,9 @@
 import type { AuthError } from '@supabase/supabase-js'
 
 export function authCallbackUrl(next: string) {
-  const base = process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL ?? `${window.location.origin}/auth/callback`
+  const devRedirect =
+    process.env.NODE_ENV === 'development' ? process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL : undefined
+  const base = devRedirect ?? `${window.location.origin}/auth/callback`
   const sep = base.includes('?') ? '&' : '?'
   return `${base}${sep}next=${encodeURIComponent(next)}`
 }
