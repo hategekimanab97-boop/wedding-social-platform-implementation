@@ -11,6 +11,10 @@ let verifyRequests = 0
 
 before(async () => {
   authServer = createServer(async (req, res) => {
+    if (req.url?.startsWith('/auth/v1/user') && req.method === 'GET') {
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify({ id: 'user-id', aud: 'authenticated', email: 'old@example.com', new_email: 'new@example.com' }))
+    }
     if (req.url?.startsWith('/auth/v1/verify')) {
       verifyRequests++
       let body = ''
@@ -77,6 +81,21 @@ test('email change distinguishes first and final confirmations', async () => {
   assert.match(partial.headers.get('location'), /status=pending/)
   const complete = await submit('email_change', 'complete')
   assert.match(complete.headers.get('location'), /status=complete/)
+})
+
+test('a pending account is never presented as an updated email', async () => {
+  const session = {
+    access_token: 'test.access.token', refresh_token: 'refresh-token', token_type: 'bearer',
+    expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'user-id', aud: 'authenticated', email: 'old@example.com' },
+  }
+  const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`
+  const response = await fetch(`${base}/auth/email-change?status=complete`, { headers: { cookie } })
+  const html = await response.text()
+  assert.match(html, /Email change pending/)
+  assert.match(html, /old@example\.com/)
+  assert.match(html, /new@example\.com/)
+  assert.doesNotMatch(html, /Email updated/)
 })
 
 test('recovery requires verified token and rejects invalid or cross-origin requests', async () => {

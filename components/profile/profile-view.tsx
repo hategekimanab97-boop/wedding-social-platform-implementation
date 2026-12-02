@@ -46,7 +46,20 @@ function Section({ icon: Icon, title, children }: { icon: typeof UserRound; titl
 export function ProfileView() {
   const { userId, role } = usePortal()
   const { data: profile, mutate } = useProfile(userId)
-  const { data: authUser, mutate: mutateUser } = useSWR('auth-user', async () => (await createClient().auth.getUser()).data.user)
+  const { data: authUser, mutate: mutateUser } = useSWR('auth-user', async () => {
+    const { data, error } = await createClient().auth.getUser()
+    if (error) throw error
+    return data.user
+  })
+  useEffect(() => {
+    const { data: { subscription } } = createClient().auth.onAuthStateChange((event) => {
+      if (event === 'USER_UPDATED' || event === 'SIGNED_IN') {
+        // Supabase auth callbacks must not await another auth call.
+        setTimeout(() => void mutateUser(), 0)
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [mutateUser])
   const fileRef = useRef<HTMLInputElement>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
 
@@ -310,6 +323,18 @@ function EmailSection({ email, pending, onChanged }: { email: string; pending: s
   const [busy, setBusy] = useState(false)
   const { secondsRemaining, startCooldown, ready } = useResendCooldown(`email-change-resend:${email.toLowerCase()}`)
 
+  async function refreshStatus() {
+    setBusy(true)
+    try {
+      await onChanged()
+      toast.success('Email status refreshed.')
+    } catch {
+      toast.error('Could not refresh the email status. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function resend() {
     if (!email || !ready || secondsRemaining > 0) return
     setBusy(true)
@@ -343,11 +368,15 @@ function EmailSection({ email, pending, onChanged }: { email: string; pending: s
       </p>
       {pending && (
         <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
-          <p>Check the new inbox and, if requested, your current inbox. Your current email remains active until the required confirmations are complete.</p>
+          <p>Your email has not changed yet. Check both the current and new inboxes and confirm each message if requested. The current address remains active until confirmation is complete.</p>
+          <p>Use the most recent messages. Requesting emails again starts the confirmation process over.</p>
           <p>If you no longer have access to your current inbox, contact the couple for help.</p>
-          <Button type="button" variant="outline" disabled={busy || !ready || secondsRemaining > 0} onClick={() => void resend()}>
-            {secondsRemaining > 0 ? `Request emails again in ${formatCooldown(secondsRemaining)}` : 'Resend confirmation emails'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void refreshStatus()}>Check email status</Button>
+            <Button type="button" variant="outline" disabled={busy || !ready || secondsRemaining > 0} onClick={() => void resend()}>
+              {secondsRemaining > 0 ? `Request emails again in ${formatCooldown(secondsRemaining)}` : 'Resend confirmation emails'}
+            </Button>
+          </div>
         </div>
       )}
       <form
@@ -369,7 +398,7 @@ function EmailSection({ email, pending, onChanged }: { email: string; pending: s
             setValue('')
             startCooldown()
             await onChanged()
-            toast.success('Check your new inbox and, if requested, your current inbox to confirm the change.')
+            toast.success('Check both inboxes and confirm each message if requested. Your current email stays active until verification is complete.')
           } catch {
             toast.error('Could not request the email change. Please try again.')
           } finally {
