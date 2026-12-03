@@ -47,7 +47,7 @@ export function ResetPasswordForm({ hasRecovery }: { hasRecovery: boolean }) {
     <AuthShell title="Choose a new password">
       {!hasRecovery ? (
         <div className="flex flex-col gap-3 text-center text-sm text-muted-foreground">
-          <p>This reset link is invalid or has expired.</p>
+          <p>Your password reset session is unavailable or has expired. Please request a new reset link.</p>
           <Link href="/auth/forgot-password" className="font-medium text-primary hover:underline">
             Request a new link
           </Link>

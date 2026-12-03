@@ -19,8 +19,9 @@ import { formatCooldown, useResendCooldown } from '@/components/auth/use-resend-
 export function CoupleInvitationForm() {
   const params = useSearchParams()
   const token = params.get('token') ?? ''
-  const { data: invite, isLoading } = useSWR(token ? ['invite', token] : null, async () => {
-    const { data } = await createClient().rpc('peek_invitation', { token })
+  const { data: invite, error: inviteError, isLoading, mutate } = useSWR(token ? ['invite', token] : null, async () => {
+    const { data, error } = await createClient().rpc('peek_invitation', { token })
+    if (error) throw error
     return (data as { role: 'BRIDE' | 'GROOM'; email: string; wedding_title: string }[] | null)?.[0] ?? null
   })
 
@@ -58,11 +59,7 @@ export function CoupleInvitationForm() {
     const { data, error } = result
     if (error) {
       if (error.status === 429) startCooldown()
-      setError(
-        error.message.toLowerCase().includes('database error')
-          ? 'This invitation is invalid or has already been used.'
-          : friendlyAuthError(error),
-      )
+      setError(friendlyAuthError(error))
       setLoading(false)
       return
     }
@@ -126,12 +123,24 @@ export function CoupleInvitationForm() {
     )
   }
 
+  if (inviteError) {
+    return (
+      <AuthShell title="Could not check your invitation">
+        <div className="flex flex-col items-center gap-4 text-center text-sm text-muted-foreground">
+          <p>We could not check this invitation right now. Please try again.</p>
+          <Button type="button" variant="outline" onClick={() => void mutate()}>Try again</Button>
+        </div>
+      </AuthShell>
+    )
+  }
+
   if (!invite) {
     return (
       <AuthShell title="Invitation unavailable">
         <p className="text-center text-sm text-muted-foreground">
-          This couple invitation is invalid, expired or already used. If you already created your account,{' '}
-          <Link href="/auth/login" className="font-medium text-primary hover:underline">sign in</Link> to request another verification email.
+          This invitation cannot be used. It may be invalid, expired or already used to create an account. If you already created your account, your email verification link may still work. You can also{' '}
+          <Link href="/auth/login" className="font-medium text-primary hover:underline">sign in</Link> or{' '}
+          <Link href="/auth/resend-verification" className="font-medium text-primary hover:underline">request another verification email</Link>.
         </p>
       </AuthShell>
     )

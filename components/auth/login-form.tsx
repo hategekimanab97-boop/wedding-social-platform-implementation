@@ -119,7 +119,7 @@ export function LoginForm() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
-        <FormError message={error ?? (params.get('error') ? 'Your link is invalid or has expired.' : null)} />
+        <FormError message={error ?? (params.get('error') ? 'We could not complete your request. Please try signing in again.' : null)} />
         {resendMessage && <p role="status" className="text-sm text-muted-foreground">{resendMessage}</p>}
         {needsVerification && (
           <Button

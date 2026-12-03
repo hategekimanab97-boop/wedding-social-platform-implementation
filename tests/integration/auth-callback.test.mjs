@@ -21,10 +21,19 @@ before(async () => {
       for await (const chunk of req) body += chunk
       const { token_hash } = JSON.parse(body)
       res.setHeader('content-type', 'application/json')
+      res.setHeader('x-supabase-api-version', '2024-01-01')
       if (token_hash === 'partial') return res.end(JSON.stringify({ msg: 'confirm the other email', code: '200' }))
       if (token_hash === 'invalid') {
         res.statusCode = 403
         return res.end(JSON.stringify({ code: 'otp_expired', msg: 'expired' }))
+      }
+      if (token_hash === 'unexpected') {
+        res.statusCode = 400
+        return res.end(JSON.stringify({ code: 'validation_failed', msg: 'verification failed' }))
+      }
+      if (token_hash === 'unavailable') {
+        res.statusCode = 503
+        return res.end(JSON.stringify({ msg: 'service unavailable' }))
       }
       return res.end(JSON.stringify({
         access_token: 'test.access.token', refresh_token: 'refresh-token', token_type: 'bearer',
@@ -106,4 +115,66 @@ test('recovery requires verified token and rejects invalid or cross-origin reque
   assert.match((await submit('signup', 'invalid')).headers.get('location'), /reason=link/)
   const rejected = await fetch(`${base}/auth/callback`, { method: 'POST', headers: { origin: 'https://other.example' } })
   assert.equal(rejected.status, 403)
+})
+
+test('signup verification sets a session and redirects to the requested portal', async () => {
+  const response = await submit('signup', 'valid', '/couple/guests')
+  assert.equal(response.status, 303)
+  assert.equal(new URL(response.headers.get('location')).pathname, '/couple/guests')
+  assert.match(response.headers.get('set-cookie'), /sb-127-auth-token/)
+})
+
+test('verification errors describe the actual failure and offer the appropriate recovery', async () => {
+  for (const [type, token, reason] of [
+    ['signup', 'invalid', 'link'],
+    ['signup', 'unexpected', 'verification'],
+    ['signup', 'unavailable', 'unavailable'],
+    ['recovery', 'invalid', 'link'],
+    ['email_change', 'invalid', 'link'],
+  ]) {
+    const response = await submit(type, token)
+    const location = new URL(response.headers.get('location'))
+    assert.equal(location.searchParams.get('reason'), reason)
+    assert.equal(location.searchParams.get('type'), type)
+    const page = await fetch(location)
+    const html = await page.text()
+    if (type === 'signup') {
+      assert.match(html, /Resend verification email/)
+      assert.doesNotMatch(html, /Request a reset link/)
+    } else if (type === 'recovery') {
+      assert.match(html, /Request a reset link/)
+      assert.doesNotMatch(html, /Resend verification email/)
+    } else {
+      assert.match(html, /check your profile/)
+      assert.doesNotMatch(html, /Resend verification email|Request a reset link/)
+    }
+    if (reason === 'verification' || reason === 'unavailable') assert.doesNotMatch(html, /has expired/)
+  }
+})
+
+test('missing PKCE verifier is not reported as an expired link', async () => {
+  const response = await fetch(`${base}/auth/callback?code=example`, { redirect: 'manual' })
+  const location = new URL(response.headers.get('location'))
+  assert.equal(location.searchParams.get('reason'), 'browser')
+  const html = await (await fetch(location)).text()
+  assert.match(html, /browser where you requested it/)
+  assert.doesNotMatch(html, /has expired/)
+})
+
+test('callback without a code retains recovery context and provides reset action', async () => {
+  const response = await fetch(`${base}/auth/callback?next=%2Fauth%2Freset-password`, { redirect: 'manual' })
+  const location = new URL(response.headers.get('location'))
+  assert.equal(location.searchParams.get('reason'), 'verification')
+  assert.equal(location.searchParams.get('type'), 'recovery')
+  const html = await (await fetch(location)).text()
+  assert.match(html, /Request a reset link/)
+  assert.doesNotMatch(html, /Resend verification email/)
+})
+
+test('verification resend page asks for an email address', async () => {
+  const response = await fetch(`${base}/auth/resend-verification`)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /Enter the email address you used to create your account/)
+  assert.match(html, /Send verification email/)
 })

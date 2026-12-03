@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import type { EmailOtpType } from '@supabase/supabase-js'
+import type { AuthError, EmailOtpType } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { createRecoveryCookie } from '@/lib/recovery-cookie'
 import { safeAuthRedirect } from '@/lib/auth-redirect'
@@ -11,6 +11,8 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get('code')
   const tokenHash = searchParams.get('token_hash')
   const type = searchParams.get('type')
+  const next = searchParams.get('next')
+  const callbackType = next === '/auth/reset-password' ? 'recovery' : next?.startsWith('/auth/email-change?') ? 'email_change' : undefined
 
   // Do not consume email tokens on GET: mail security scanners follow links.
   if (tokenHash && isEmailType(type)) {
@@ -33,12 +35,13 @@ export async function GET(request: NextRequest) {
         if ('redirectType' in data && data.redirectType === 'recovery') return recoveryRedirect(origin, data.user.id)
         return noStore(NextResponse.redirect(new URL(safeAuthRedirect(searchParams.get('next')), origin)))
       }
+      return errorRedirect(origin, errorReason(error), callbackType)
     } catch {
-      return noStore(NextResponse.redirect(new URL('/auth/error?reason=unavailable', origin)))
+      return errorRedirect(origin, 'unavailable', callbackType)
     }
   }
 
-  return noStore(NextResponse.redirect(new URL('/auth/error?reason=link', origin)))
+  return errorRedirect(origin, 'verification', callbackType)
 }
 
 export async function POST(request: NextRequest) {
@@ -48,12 +51,12 @@ export async function POST(request: NextRequest) {
   const tokenHash = form.get('token_hash')
   const type = form.get('type')
   if (typeof tokenHash !== 'string' || typeof type !== 'string' || !isEmailType(type)) {
-    return noStore(NextResponse.redirect(new URL('/auth/error?reason=link', origin), 303))
+    return errorRedirect(origin, 'verification', typeof type === 'string' && isEmailType(type) ? type : undefined, 303)
   }
   const supabase = await createClient()
   try {
     const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type })
-    if (error) return noStore(NextResponse.redirect(new URL('/auth/error?reason=link', origin), 303))
+    if (error) return errorRedirect(origin, errorReason(error), type, 303)
     if (type === 'email_change') {
       const status = data.user ? 'complete' : 'pending'
       return noStore(NextResponse.redirect(new URL(`/auth/email-change?status=${status}`, origin), 303))
@@ -61,8 +64,22 @@ export async function POST(request: NextRequest) {
     if (type === 'recovery' && data.user) return recoveryRedirect(origin, data.user.id)
     return noStore(NextResponse.redirect(new URL(safeAuthRedirect(form.get('next')), origin), 303))
   } catch {
-    return noStore(NextResponse.redirect(new URL('/auth/error?reason=unavailable', origin), 303))
+    return errorRedirect(origin, 'unavailable', type, 303)
   }
+}
+
+function errorReason(error: AuthError | null): string {
+  if (error?.code === 'otp_expired') return 'link'
+  if (error?.code === 'pkce_code_verifier_not_found' || error?.code === 'bad_code_verifier') return 'browser'
+  if (error?.name === 'AuthRetryableFetchError' || (error?.status !== undefined && (error.status === 429 || error.status >= 500))) return 'unavailable'
+  return 'verification'
+}
+
+function errorRedirect(origin: string, reason: string, type?: EmailOtpType, status = 307) {
+  const url = new URL('/auth/error', origin)
+  url.searchParams.set('reason', reason)
+  if (type) url.searchParams.set('type', type)
+  return noStore(NextResponse.redirect(url, status))
 }
 
 function isEmailType(type: string | null): type is EmailOtpType {
